@@ -1,159 +1,180 @@
-# Turborepo starter
+# RemitChain
 
-This Turborepo starter is maintained by the Turborepo core team.
+> **Final Year Project (FYP):** A gasless stablecoin remittance and local cash-out platform built for Indonesian migrant workers in Malaysia, enabling fast, low-fee USDC transfers to Indonesia with real-time Chainlink FX estimates and physical IDR off-ramping at verified merchant booths.
 
-## Using this example
+---
 
-Run the following command:
+## Problem & FYP Motivation
 
-```sh
-npx create-turbo@latest
+Cross-border remittances along the Malaysia–Indonesia corridor traditionally suffer from high fees, opaque exchange-rate spreads, and multi-day settlement delays. RemitChain replaces traditional remittance rails with:
+
+- **Gasless USDC Transfers (Account Abstraction):** Workers send USDC on Polygon Amoy without holding native POL for gas, powered by ZeroDev Kernel v3.1 smart accounts and Web3Auth social login.
+- **Pre-Transfer Chainlink USD → IDR Estimate:** Before sending, users see a daily-locked `USD / IDR` rate sourced from Chainlink's `IDR / USD` Data Feed on Polygon Mainnet (`0x80a5cb83ce268Ed11a6EFC4bBF0beC39dF35Db21`), with net IDR payout calculated after applicable fees.
+- **Physical Cash-Out Escrow:** Recipients in Indonesia can off-ramp USDC into physical Indonesian Rupiah (IDR) at verified local merchant booths using a pickup code locked in `RemittanceEscrow`.
+
+---
+
+## Use Cases
+
+| Use Case | Actor | Flow Summary |
+| :--- | :--- | :--- |
+| **1. Daily-Locked FX Estimate** | Sender (Malaysia) | App fetches today's `USD/IDR` rate from `/api/fx-rate` (locked once per day in `UTC+8` from Chainlink Mainnet) and displays net IDR received before transfer. |
+| **2. Direct Gasless Transfer** | Sender → Recipient | Sends USDC directly to a recipient wallet address with `$0` gas (`0%` platform fee) via ZeroDev Paymaster. |
+| **3. Atomic Split Remittance** | Sender → Family + Savings | Splits a single USDC transfer by ratio (`80/20`, `70/30`, or `50/50`) between a family address and a personal savings address in one atomic `UserOperation`. |
+| **4. Booth Cash-Out Off-Ramp** | Sender → Booth → Recipient | Locks USDC in `RemittanceEscrow` with a `keccak256(pickupCode)` hash (`0.50%` platform fee + `1.00%` booth commission). The verified booth claims the USDC on-chain using the pickup code and hands physical IDR to the recipient. |
+| **5. Savings Yield Vault** | Worker / Recipient | Deposits idle USDC into `YieldVault` to earn configurable APY and withdraw principal + accrued interest on demand. |
+| **6. Merchant Booth Onboarding** | Merchant & Admin | Merchants stake USDC collateral and pin store metadata to IPFS via `/api/ipfs` (`BoothRegistry.applyForBooth`); admins review and approve/revoke booths in the Next.js Admin Dashboard. |
+
+---
+
+## System Architecture
+
+### High-Level Architecture
+
+```mermaid
+flowchart LR
+    subgraph Mobile["Mobile App (Expo / React Native)"]
+        UI["DashboardScreen / BoothsTab / YieldTab / HistoryTab"]
+        WS["walletService (ZeroDev Kernel v3.1 + Web3Auth)"]
+        FXC["fxService"]
+    end
+
+    subgraph Web["Web Backend & Portals (Next.js 16)"]
+        Portals["Admin Dashboard & Booth Application"]
+        API_FX["/api/fx-rate (Daily Lock)"]
+        API_OTHERS["/api/ipfs, /api/merchants, /api/payouts, /api/history, /api/webhooks/alchemy"]
+    end
+
+    subgraph Data["Off-Chain Storage & Oracles"]
+        Neon["Neon Serverless Postgres"]
+        Pinata["Pinata IPFS"]
+        CL["Polygon Mainnet Chainlink IDR/USD Feed"]
+    end
+
+    subgraph Chain["Polygon Amoy Testnet (Chain ID: 80002)"]
+        USDC["MockUSDC / Amoy USDC"]
+        Escrow["RemittanceEscrow"]
+        Registry["BoothRegistry"]
+        Vault["YieldVault"]
+    end
+
+    UI --> WS
+    UI --> FXC
+    FXC --> API_FX
+    FXC -. "Fallback direct read" .-> CL
+    API_FX --> CL
+    API_FX --> Neon
+    Portals --> API_OTHERS
+    API_OTHERS --> Neon
+    API_OTHERS --> Pinata
+    WS --> USDC
+    WS --> Escrow
+    WS --> Registry
+    WS --> Vault
 ```
 
-## What's inside?
+### Cash-Out & Chainlink FX Sequence
 
-This Turborepo includes the following packages/apps:
+```mermaid
+sequenceDiagram
+    actor Sender as Migrant Worker (MY)
+    participant App as Mobile App
+    participant API as Next.js /api/fx-rate
+    participant CL as Chainlink IDR/USD (Polygon Mainnet)
+    participant Escrow as RemittanceEscrow (Polygon Amoy)
+    actor Booth as Verified Booth (ID)
 
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo build
+    App->>API: GET /api/fx-rate
+    API->>CL: latestRoundData() (if not locked today)
+    CL-->>API: IDR/USD answer (8 decimals)
+    API-->>App: Locked daily USD/IDR rate
+    Sender->>App: Enter USDC amount & select Cash-Out
+    App-->>Sender: Show net IDR estimate (after 1.50% total fee)
+    Sender->>Escrow: createOrder(booth, amount, keccak256(pickupCode), ttl)
+    Sender-->>Booth: Recipient shares pickupCode in person
+    Booth->>Escrow: claimOrder(orderId, pickupCode)
+    Escrow-->>Booth: 99.5% USDC payout (0.5% to treasury)
+    Booth-->>Sender: Physical IDR handed to recipient
 ```
 
-Without global `turbo`, use your package manager:
+---
 
-```sh
-cd my-turborepo
-npx turbo build
-pnpm dlx turbo build
-pnpm exec turbo build
+## Monorepo Structure
+
+```text
+remitchain/
+├── apps/
+│   ├── mobile/                 # Expo React Native wallet app (ZeroDev AA, Web3Auth, Expo SecureStore)
+│   └── web/                    # Next.js 16 web portal (Admin Dashboard, Booth Application, API routes)
+├── packages/
+│   ├── contracts/              # Foundry Solidity project (RemittanceEscrow, BoothRegistry, YieldVault, MockUSDC)
+│   ├── contracts-sdk/          # Shared TypeScript ABIs, chain constants, and Chainlink FX conversion helpers
+│   ├── eslint-config/          # Shared ESLint presets
+│   └── typescript-config/      # Shared tsconfig presets
+└── docs/                       # Audit reports, brand guidelines, and FYP integration plans
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## Requirements & Prerequisites
 
+### Tooling
+- **Node.js** `>= 18` (Node 22+ recommended for running built-in `.ts` tests with `node --test`)
+- **pnpm** `9.0.0` (`packageManager: pnpm@9.0.0`)
+- **Foundry** (`forge`, `cast`) for compiling, testing, and deploying Solidity contracts in `packages/contracts`
+- **Expo / Android Studio or Xcode** (optional, for running `apps/mobile` on a simulator or physical device)
+
+### External Services (Free Tiers Supported)
+- **Polygon Amoy RPC** (public RPC `https://rpc-amoy.polygon.technology/` or Alchemy Amoy RPC)
+- **ZeroDev (Sandbox)** & **Web3Auth (Sapphire Devnet)** for gasless Account Abstraction & social login
+- **Pinata** for IPFS booth metadata pinning
+- **Neon Serverless Postgres** for merchant PII, payout records, indexed history, and daily-locked FX rates
+- **Alchemy Webhooks** (optional) for indexing on-chain events into Neon
+
+---
+
+## Getting Started
+
+### 1. Install Dependencies
 ```sh
-turbo build --filter=docs
+pnpm install
 ```
 
-Without global `turbo`:
+### 2. Configure Environment Variables
+Copy the example environment files and populate your credentials:
+- `packages/contracts/.env` from [packages/contracts/.env.example](packages/contracts/.env.example)
+- `apps/web/.env.local` from [apps/web/.env.example](apps/web/.env.example)
+- `apps/mobile/.env` from [apps/mobile/.env.example](apps/mobile/.env.example)
 
+### 3. Build & Test Smart Contracts (`packages/contracts`)
 ```sh
-npx turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
+cd packages/contracts
+forge build
+forge test
+```
+To deploy `MockUSDC`, `BoothRegistry`, `YieldVault`, and `RemittanceEscrow` to Polygon Amoy:
+```sh
+forge script script/DeployAll.s.sol --rpc-url $POLYGON_AMOY_RPC_URL --broadcast
 ```
 
-### Develop
-
-To develop all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
+### 4. Run Web App & Tests (`apps/web`)
 ```sh
-cd my-turborepo
-turbo dev
+cd apps/web
+pnpm dev          # Starts Next.js on http://localhost:3000
+pnpm test         # Runs Node unit tests (IPFS, Alchemy webhook, FX rate, security, SDK)
+pnpm check-types  # Runs next typegen && tsc --noEmit
 ```
 
-Without global `turbo`, use your package manager:
-
+### 5. Run Mobile App (`apps/mobile`)
 ```sh
-cd my-turborepo
-npx turbo dev
-pnpm exec turbo dev
-pnpm exec turbo dev
+cd apps/mobile
+pnpm start        # Starts Expo dev server
+pnpm android      # Builds/runs Android app
+./node_modules/.bin/tsc --noEmit
 ```
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## License
 
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-pnpm exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-pnpm exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+This project was developed as a **Final Year Project (FYP)** for academic and demonstration purposes on the Polygon Amoy Testnet.
