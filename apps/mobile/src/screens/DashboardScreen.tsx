@@ -29,8 +29,10 @@ import {
   MagnifyingGlass,
 } from 'phosphor-react-native';
 import { isAddress } from 'viem';
+import { computeIdrEstimate } from '@repo/contracts-sdk';
 import { THEME } from '../config/theme';
 import { registerPushToken } from '../services/pushService';
+import { fetchDailyIdrRate, formatIdr, DailyIdrRate } from '../services/fxService';
 import { walletService, WalletState } from '../services/walletService';
 import BoothsTab, { BoothInfo } from './BoothsTab';
 import HistoryTab, { TxItem } from './HistoryTab';
@@ -71,8 +73,10 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     recipientSavings?: string;
     amountFamily?: string;
     amountSavings?: string;
+    estimatedIdr?: number;
   } | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [fxRate, setFxRate] = useState<DailyIdrRate | null>(null);
 
   // Custom transactions submitted in this session
   const [customTxs, setCustomTxs] = useState<TxItem[]>([]);
@@ -86,6 +90,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
   // Load stored data on mount
   useEffect(() => {
     loadStoredData();
+    fetchDailyIdrRate().then(setFxRate).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -252,6 +257,9 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           recipientSavings: savingsRecipient.trim(),
           amountFamily,
           amountSavings,
+          estimatedIdr: fxRate
+            ? computeIdrEstimate(parseFloat(amountFamily), fxRate.rate, false).netIdr
+            : undefined,
         });
 
       } else if (isCashOut) {
@@ -287,6 +295,9 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           recipient: recipient.trim(),
           isSplit: false,
           pickupCode: pickupCode.trim(),
+          estimatedIdr: fxRate
+            ? computeIdrEstimate(parsedAmount, fxRate.rate, true).netIdr
+            : undefined,
         });
       } else {
         result = await walletService.simulateGaslessTransfer(
@@ -318,6 +329,9 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           amount: amount.trim(),
           recipient: recipient.trim(),
           isSplit: false,
+          estimatedIdr: fxRate
+            ? computeIdrEstimate(parsedAmount, fxRate.rate, false).netIdr
+            : undefined,
         });
       }
 
@@ -625,6 +639,46 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                     </Text>
                   )}
 
+                  {fxRate && (() => {
+                    const parsed = parseFloat(amount);
+                    const hasAmount = !isNaN(parsed) && parsed > 0;
+                    const usdcForRecipient = isSplit && hasAmount ? (parsed * splitRatio) / 100 : parsed;
+                    const estimate = hasAmount
+                      ? computeIdrEstimate(usdcForRecipient, fxRate.rate, isCashOut && !isSplit)
+                      : null;
+
+                    return (
+                      <View style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        borderRadius: 10,
+                        backgroundColor: THEME.bgElevated,
+                        borderWidth: 1,
+                        borderColor: THEME.borderSubtle,
+                        marginBottom: 10,
+                      }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={{ color: THEME.textSecondary, fontSize: 11 }}>
+                            Chainlink USD/IDR ({fxRate.date})
+                          </Text>
+                          <Text style={{ color: THEME.textPrimary, fontSize: 12, fontWeight: '600' }}>
+                            1 USD ≈ {formatIdr(fxRate.rate)}
+                          </Text>
+                        </View>
+                        {estimate && (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                            <Text style={{ color: THEME.textSecondary, fontSize: 12 }}>
+                              {isCashOut && !isSplit ? 'Est. Net Cash-Out' : isSplit ? 'Family Receives' : 'Est. Recipient Value'}
+                            </Text>
+                            <Text style={{ color: THEME.accentMint, fontSize: 15, fontWeight: '700' }}>
+                              ≈ {formatIdr(estimate.netIdr)}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })()}
+
                   <View style={{
                     flexDirection: 'row',
                     justifyContent: 'space-between',
@@ -753,6 +807,11 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
 
               <Text style={styles.modalTitle}>Remittance Sent!</Text>
               <Text style={styles.modalAmount}>${recentTx.amount} USDC</Text>
+              {recentTx.estimatedIdr ? (
+                <Text style={{ color: THEME.accentMint, fontSize: 14, fontWeight: '600', marginBottom: 12 }}>
+                  Est. Payout: ≈ {formatIdr(recentTx.estimatedIdr)}
+                </Text>
+              ) : null}
 
               {recentTx.isSplit ? (
                 <View style={styles.modalDetails}>
