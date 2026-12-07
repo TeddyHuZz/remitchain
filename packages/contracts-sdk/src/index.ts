@@ -1,5 +1,9 @@
 export const AMOY_CHAIN_ID = 80002;
 export const AMOY_PUBLIC_RPC = "https://rpc-amoy.polygon.technology/";
+export const POLYGON_MAINNET_RPC = "https://polygon-bor-rpc.publicnode.com";
+export const CHAINLINK_IDR_USD_FEED_POLYGON = "0x80a5cb83ce268Ed11a6EFC4bBF0beC39dF35Db21" as const;
+export const CASH_OUT_PLATFORM_FEE_BPS = 50;
+export const CASH_OUT_BOOTH_FEE_BPS = 100;
 
 export interface BoothMetadata {
   storeName: string;
@@ -212,3 +216,60 @@ export const YIELD_VAULT_ABI = [
     outputs: [{ name: "", type: "uint256" }],
   },
 ] as const;
+
+export const AGGREGATOR_V3_ABI = [
+  {
+    type: "function",
+    name: "decimals",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint8" }],
+  },
+  {
+    type: "function",
+    name: "latestRoundData",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [
+      { name: "roundId", type: "uint80" },
+      { name: "answer", type: "int256" },
+      { name: "startedAt", type: "uint256" },
+      { name: "updatedAt", type: "uint256" },
+      { name: "answeredInRound", type: "uint80" },
+    ],
+  },
+] as const;
+
+export function computeUsdToIdrRate(idrUsdAnswer: bigint, decimals: number): number {
+  if (idrUsdAnswer <= 0n) {
+    throw new Error("Chainlink IDR/USD answer must be positive");
+  }
+  const scale = 10 ** decimals;
+  return scale / Number(idrUsdAnswer);
+}
+
+export interface IdrEstimate {
+  grossIdr: number;
+  feeUsdc: number;
+  netUsdc: number;
+  netIdr: number;
+}
+
+export function computeIdrEstimate(
+  usdcAmount: number,
+  usdToIdrRate: number,
+  isCashOut: boolean
+): IdrEstimate {
+  if (!Number.isFinite(usdcAmount) || usdcAmount <= 0 || !Number.isFinite(usdToIdrRate) || usdToIdrRate <= 0) {
+    return { grossIdr: 0, feeUsdc: 0, netUsdc: 0, netIdr: 0 };
+  }
+  const feeBps = isCashOut ? CASH_OUT_PLATFORM_FEE_BPS + CASH_OUT_BOOTH_FEE_BPS : 0;
+  const feeUsdc = (usdcAmount * feeBps) / 10_000;
+  const netUsdc = usdcAmount - feeUsdc;
+  return {
+    grossIdr: Math.round(usdcAmount * usdToIdrRate),
+    feeUsdc,
+    netUsdc,
+    netIdr: Math.round(netUsdc * usdToIdrRate),
+  };
+}
