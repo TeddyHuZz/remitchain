@@ -30,11 +30,21 @@ contract BoothRegistry is Ownable, ReentrancyGuard {
     mapping(address => uint256) public exitRequestedAt;
     mapping(address => uint256) private boothIndex;
     address[] public boothAddresses;
+    mapping(address => bool) public admins;
+    mapping(address => uint256) private adminIndex;
+    address[] private adminAddresses;
 
     event BoothApplied(address indexed vendor, string ipfsHash, uint256 collateral);
     event BoothReviewed(address indexed vendor, Status status);
     event ExitRequested(address indexed vendor, uint256 unlockAt);
     event ApplicationCancelled(address indexed vendor, uint256 refundedCollateral);
+    event AdminAdded(address indexed admin);
+    event AdminRemoved(address indexed admin);
+
+    modifier onlyAdmin() {
+        require(msg.sender == owner() || admins[msg.sender], "Not authorized admin");
+        _;
+    }
 
     constructor(address _usdcToken) Ownable(msg.sender) {
         require(_usdcToken != address(0), "Zero USDC address");
@@ -66,7 +76,7 @@ contract BoothRegistry is Ownable, ReentrancyGuard {
         emit BoothApplied(msg.sender, _ipfsHash, _collateralAmount);
     }
 
-    function reviewBooth(address _vendor, Status _status) external onlyOwner nonReentrant {
+    function reviewBooth(address _vendor, Status _status) external onlyAdmin nonReentrant {
         require(_status != Status.Pending, "Invalid target status");
         Booth storage booth = booths[_vendor];
         require(booth.submittedAt > 0, "Booth application not found");
@@ -83,7 +93,7 @@ contract BoothRegistry is Ownable, ReentrancyGuard {
         emit BoothReviewed(_vendor, _status);
     }
 
-    function revokeBooth(address _vendor) external onlyOwner nonReentrant {
+    function revokeBooth(address _vendor) external onlyAdmin nonReentrant {
         Booth storage booth = booths[_vendor];
         require(booth.submittedAt > 0 && booth.status == Status.Approved, "Booth not approved");
         booth.status = Status.Rejected;
@@ -137,5 +147,38 @@ contract BoothRegistry is Ownable, ReentrancyGuard {
 
     function getBoothAddresses() external view returns (address[] memory) {
         return boothAddresses;
+    }
+
+    function isAdmin(address account) external view returns (bool) {
+        return account == owner() || admins[account];
+    }
+
+    function getAdminAddresses() external view returns (address[] memory) {
+        return adminAddresses;
+    }
+
+    function addAdmin(address account) external onlyOwner {
+        require(account != address(0), "Zero admin address");
+        require(account != owner(), "Owner is already admin");
+        require(!admins[account], "Already admin");
+        admins[account] = true;
+        adminAddresses.push(account);
+        adminIndex[account] = adminAddresses.length;
+        emit AdminAdded(account);
+    }
+
+    function removeAdmin(address account) external onlyOwner {
+        require(admins[account], "Not an admin");
+        admins[account] = false;
+        uint256 idx = adminIndex[account];
+        uint256 lastIdx = adminAddresses.length;
+        if (idx != lastIdx) {
+            address lastAddr = adminAddresses[lastIdx - 1];
+            adminAddresses[idx - 1] = lastAddr;
+            adminIndex[lastAddr] = idx;
+        }
+        adminAddresses.pop();
+        delete adminIndex[account];
+        emit AdminRemoved(account);
     }
 }
