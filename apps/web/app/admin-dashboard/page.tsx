@@ -13,7 +13,7 @@ import {
   SpinnerGap as Loader2,
   Warning as AlertTriangle
 } from "@phosphor-icons/react";
-import { createWalletClient, createPublicClient, custom, http, formatUnits } from "viem";
+import { createWalletClient, createPublicClient, custom, http, formatUnits, isAddress } from "viem";
 import { polygonAmoy } from "viem/chains";
 import { BOOTH_REGISTRY_ABI } from "@repo/contracts-sdk";
 import { toast } from "sonner";
@@ -40,6 +40,10 @@ export default function AdminDashboard() {
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isContractOwner, setIsContractOwner] = useState(false);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [adminAddresses, setAdminAddresses] = useState<string[]>([]);
+  const [newAdminInput, setNewAdminInput] = useState("");
+  const [adminTxPending, setAdminTxPending] = useState(false);
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [txPending, setTxPending] = useState<string | null>(null);
@@ -66,27 +70,59 @@ export default function AdminDashboard() {
     checkConnection();
   }, []);
 
-  // Sync Contract Owner Assertion when wallet changes
   useEffect(() => {
-    const checkOwner = async () => {
+    const checkAdminAccess = async () => {
       if (!walletAddress || !registryAddress) return;
       try {
         const publicClient = createPublicClient({
           chain: polygonAmoy,
           transport: http(rpcUrl)
         });
-        const ownerAddr = await publicClient.readContract({
-          address: registryAddress as `0x${string}`,
-          abi: BOOTH_REGISTRY_ABI,
-          functionName: "owner"
-        });
+        const [ownerAddr, adminAllowed] = await Promise.all([
+          publicClient.readContract({
+            address: registryAddress as `0x${string}`,
+            abi: BOOTH_REGISTRY_ABI,
+            functionName: "owner"
+          }),
+          publicClient.readContract({
+            address: registryAddress as `0x${string}`,
+            abi: BOOTH_REGISTRY_ABI,
+            functionName: "isAdmin",
+            args: [walletAddress as `0x${string}`]
+          })
+        ]);
         setIsContractOwner(ownerAddr.toLowerCase() === walletAddress.toLowerCase());
+        setIsAdminUser(Boolean(adminAllowed));
       } catch (e) {
-        console.error("Failed to check owner", e);
+        console.error("Failed to check admin access", e);
       }
     };
-    checkOwner();
+    checkAdminAccess();
   }, [walletAddress, registryAddress]);
+
+  const loadAdmins = async () => {
+    if (!registryAddress) return;
+    try {
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(rpcUrl)
+      });
+      const list = await publicClient.readContract({
+        address: registryAddress as `0x${string}`,
+        abi: BOOTH_REGISTRY_ABI,
+        functionName: "getAdminAddresses"
+      });
+      setAdminAddresses([...list]);
+    } catch (e) {
+      console.error("Failed to load admins", e);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthorized) {
+      loadAdmins();
+    }
+  }, [isAuthorized, registryAddress]);
 
   // Load applicants from smart contract
   const loadApplicants = async () => {
@@ -215,13 +251,21 @@ export default function AdminDashboard() {
         chain: polygonAmoy,
         transport: http(rpcUrl)
       });
-      const ownerAddr = await publicClient.readContract({
-        address: registryAddress as `0x${string}`,
-        abi: BOOTH_REGISTRY_ABI,
-        functionName: "owner"
-      });
-      if (ownerAddr.toLowerCase() !== activeAccount.toLowerCase()) {
-        setLoginError("Connected wallet is not the BoothRegistry owner.");
+      const [ownerAddr, adminAllowed] = await Promise.all([
+        publicClient.readContract({
+          address: registryAddress as `0x${string}`,
+          abi: BOOTH_REGISTRY_ABI,
+          functionName: "owner"
+        }),
+        publicClient.readContract({
+          address: registryAddress as `0x${string}`,
+          abi: BOOTH_REGISTRY_ABI,
+          functionName: "isAdmin",
+          args: [activeAccount]
+        })
+      ]);
+      if (!adminAllowed) {
+        setLoginError("Connected wallet is not an authorized BoothRegistry admin.");
         return;
       }
 
@@ -233,7 +277,8 @@ export default function AdminDashboard() {
         account: activeAccount,
         message: `RemitChain Admin Login:${activeAccount.toLowerCase()}:${Date.now()}`
       });
-      setIsContractOwner(true);
+      setIsContractOwner(ownerAddr.toLowerCase() === activeAccount.toLowerCase());
+      setIsAdminUser(true);
       setIsAuthorized(true);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Wallet authentication failed.";
@@ -310,17 +355,16 @@ export default function AdminDashboard() {
         transport: http(rpcUrl)
       });
 
-      // Verify contract owner status
-      const ownerAddr = await publicClient.readContract({
+      const adminAllowed = await publicClient.readContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
-        functionName: "owner"
+        functionName: "isAdmin",
+        args: [currentWallet as `0x${string}`]
       });
-      const isOwner = ownerAddr.toLowerCase() === currentWallet.toLowerCase();
-      setIsContractOwner(isOwner);
-      
-      if (!isOwner) {
-        throw new Error(`Access Denied: Connected wallet (${currentWallet.slice(0, 6)}...${currentWallet.slice(-4)}) is not the owner of the registry contract.`);
+      setIsAdminUser(Boolean(adminAllowed));
+
+      if (!adminAllowed) {
+        throw new Error(`Access Denied: Connected wallet (${currentWallet.slice(0, 6)}...${currentWallet.slice(-4)}) is not an authorized admin.`);
       }
 
       await ensureCorrectChain();
@@ -344,6 +388,75 @@ export default function AdminDashboard() {
       setActionError(e.message || "Smart contract transaction failed.");
     } finally {
       setTxPending(null);
+    }
+  };
+
+  const handleAddAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!registryAddress || !walletAddress) return;
+    const target = newAdminInput.trim();
+    if (!isAddress(target)) {
+      setActionError("Please enter a valid EVM wallet address.");
+      return;
+    }
+    setAdminTxPending(true);
+    setActionError(null);
+    try {
+      await ensureCorrectChain();
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(rpcUrl)
+      });
+      const walletClient = createWalletClient({
+        chain: polygonAmoy,
+        transport: custom((window as any).ethereum)
+      });
+      const txHash = await walletClient.writeContract({
+        address: registryAddress as `0x${string}`,
+        abi: BOOTH_REGISTRY_ABI,
+        functionName: "addAdmin",
+        args: [target as `0x${string}`],
+        account: walletAddress as `0x${string}`
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      setNewAdminInput("");
+      toast.success("Admin wallet added on-chain");
+      await loadAdmins();
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to add admin wallet.");
+    } finally {
+      setAdminTxPending(false);
+    }
+  };
+
+  const handleRemoveAdmin = async (target: string) => {
+    if (!registryAddress || !walletAddress) return;
+    setAdminTxPending(true);
+    setActionError(null);
+    try {
+      await ensureCorrectChain();
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(rpcUrl)
+      });
+      const walletClient = createWalletClient({
+        chain: polygonAmoy,
+        transport: custom((window as any).ethereum)
+      });
+      const txHash = await walletClient.writeContract({
+        address: registryAddress as `0x${string}`,
+        abi: BOOTH_REGISTRY_ABI,
+        functionName: "removeAdmin",
+        args: [target as `0x${string}`],
+        account: walletAddress as `0x${string}`
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      toast.success("Admin wallet removed on-chain");
+      await loadAdmins();
+    } catch (err: any) {
+      setActionError(err?.message || "Failed to remove admin wallet.");
+    } finally {
+      setAdminTxPending(false);
     }
   };
 
@@ -460,7 +573,7 @@ export default function AdminDashboard() {
 
               <form onSubmit={handleLogin} className={styles.loginForm}>
                 <button type="submit" className={styles.loginBtn}>
-                  Sign In with Contract Owner Wallet
+                  Sign In with Admin Wallet
                 </button>
               </form>
             </div>
@@ -490,6 +603,77 @@ export default function AdminDashboard() {
                 <span className={styles.statVal} style={{ color: "#10B981" }}>{approvedCount}</span>
               </div>
             </div>
+
+            {isContractOwner && (
+              <div className={styles.statCard} style={{ marginBottom: 24, textAlign: "left" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                  <span className={styles.statLabel}>Delegated Admin Wallets ({adminAddresses.length})</span>
+                  {isAdminUser && (
+                    <span style={{ fontSize: 12, color: "#10B981" }}>Owner Access</span>
+                  )}
+                </div>
+                <form onSubmit={handleAddAdmin} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+                  <input
+                    type="text"
+                    placeholder="0x... Admin wallet address"
+                    value={newAdminInput}
+                    onChange={(e) => setNewAdminInput(e.target.value)}
+                    disabled={adminTxPending}
+                    style={{
+                      flex: 1,
+                      padding: "8px 12px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(255,255,255,0.12)",
+                      background: "rgba(255,255,255,0.04)",
+                      color: "inherit",
+                      fontSize: 13
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={adminTxPending}
+                    className={styles.loginBtn}
+                    style={{ width: "auto", padding: "8px 16px" }}
+                  >
+                    {adminTxPending ? "Submitting..." : "Add Admin"}
+                  </button>
+                </form>
+                {adminAddresses.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {adminAddresses.map((addr) => (
+                      <div
+                        key={addr}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "6px 10px",
+                          borderRadius: 6,
+                          background: "rgba(255,255,255,0.03)",
+                          fontSize: 12
+                        }}
+                      >
+                        <span style={{ fontFamily: "monospace" }}>{addr}</span>
+                        <button
+                          type="button"
+                          disabled={adminTxPending}
+                          onClick={() => handleRemoveAdmin(addr)}
+                          style={{
+                            color: "#EF4444",
+                            background: "transparent",
+                            border: "none",
+                            cursor: "pointer",
+                            fontSize: 12
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Filter Tabs */}
             <div className={styles.filterTabs}>
