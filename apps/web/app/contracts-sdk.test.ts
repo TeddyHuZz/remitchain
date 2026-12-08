@@ -42,3 +42,23 @@ test("encodes RemittanceEscrow createOrder and claimOrder with 6-decimal USDC", 
   });
   assert.ok(claimData.startsWith("0x"));
 });
+
+test("encodes BoothRegistry multi-admin functions", () => {
+  const adminAddr = "0x2222222222222222222222222222222222222222";
+  assert.ok(BOOTH_REGISTRY_ABI.some((item) => item.name === "isAdmin"));
+  assert.ok(BOOTH_REGISTRY_ABI.some((item) => item.name === "getAdminAddresses"));
+
+  const addData = encodeFunctionData({
+    abi: BOOTH_REGISTRY_ABI,
+    functionName: "addAdmin",
+    args: [adminAddr],
+  });
+  assert.ok(addData.startsWith("0x"));
+
+  const removeData = encodeFunctionData({
+    abi: BOOTH_REGISTRY_ABI,
+    functionName: "removeAdmin",
+    args: [adminAddr],
+  });
+  assert.ok(removeData.startsWith("0x"));
+});
