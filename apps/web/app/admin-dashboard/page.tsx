@@ -17,6 +17,7 @@ import { createWalletClient, createPublicClient, custom, http, formatUnits, isAd
 import { polygonAmoy } from "viem/chains";
 import { BOOTH_REGISTRY_ABI } from "@repo/contracts-sdk";
 import { toast } from "sonner";
+import type { AdminStats } from "../../lib/adminStats";
 import styles from "./page.module.css";
 
 interface Applicant {
@@ -44,6 +45,12 @@ export default function AdminDashboard() {
   const [adminAddresses, setAdminAddresses] = useState<string[]>([]);
   const [newAdminInput, setNewAdminInput] = useState("");
   const [adminTxPending, setAdminTxPending] = useState(false);
+  const [authSession, setAuthSession] = useState<{
+    address: string;
+    signature: string;
+    timestamp: number;
+  } | null>(null);
+  const [systemStats, setSystemStats] = useState<AdminStats | null>(null);
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   const [isLoadingList, setIsLoadingList] = useState(false);
   const [txPending, setTxPending] = useState<string | null>(null);
@@ -118,11 +125,36 @@ export default function AdminDashboard() {
     }
   };
 
+  const loadSystemStats = async (session: {
+    address: string;
+    signature: string;
+    timestamp: number;
+  }) => {
+    try {
+      const res = await fetch("/api/admin/stats", {
+        headers: {
+          "x-wallet-address": session.address,
+          "x-wallet-signature": session.signature,
+          "x-wallet-timestamp": String(session.timestamp)
+        }
+      });
+      if (res.ok) {
+        const data = (await res.json()) as AdminStats;
+        setSystemStats(data);
+      }
+    } catch (e) {
+      console.error("Failed to load system stats", e);
+    }
+  };
+
   useEffect(() => {
     if (isAuthorized) {
       loadAdmins();
+      if (authSession) {
+        loadSystemStats(authSession);
+      }
     }
-  }, [isAuthorized, registryAddress]);
+  }, [isAuthorized, registryAddress, authSession]);
 
   // Load applicants from smart contract
   const loadApplicants = async () => {
@@ -273,9 +305,15 @@ export default function AdminDashboard() {
         chain: polygonAmoy,
         transport: custom((window as any).ethereum)
       });
-      await walletClient.signMessage({
+      const loginTimestamp = Date.now();
+      const loginSignature = await walletClient.signMessage({
         account: activeAccount,
-        message: `RemitChain Admin Login:${activeAccount.toLowerCase()}:${Date.now()}`
+        message: `RemitChain Admin Login:${activeAccount.toLowerCase()}:${loginTimestamp}`
+      });
+      setAuthSession({
+        address: activeAccount,
+        signature: loginSignature,
+        timestamp: loginTimestamp
       });
       setIsContractOwner(ownerAddr.toLowerCase() === activeAccount.toLowerCase());
       setIsAdminUser(true);
@@ -288,6 +326,8 @@ export default function AdminDashboard() {
 
   const handleLogout = () => {
     setIsAuthorized(false);
+    setAuthSession(null);
+    setSystemStats(null);
   };
 
   const ensureCorrectChain = async () => {
@@ -603,6 +643,35 @@ export default function AdminDashboard() {
                 <span className={styles.statVal} style={{ color: "#10B981" }}>{approvedCount}</span>
               </div>
             </div>
+
+            {systemStats && (
+              <div className={styles.statsGrid} style={{ marginTop: 12 }}>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Total Users / Wallets</span>
+                  <span className={styles.statVal}>{systemStats.totalUsers}</span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Payout Volume ({systemStats.totalPayouts} payouts)</span>
+                  <span className={styles.statVal} style={{ color: "#10B981" }}>
+                    ${systemStats.payoutVolumeUsdc.toFixed(2)}
+                  </span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Payout Success Rate</span>
+                  <span className={styles.statVal} style={{ color: "#38BDF8" }}>
+                    {systemStats.payoutSuccessRate === null
+                      ? "—"
+                      : `${systemStats.payoutSuccessRate}%`}
+                  </span>
+                </div>
+                <div className={styles.statCard}>
+                  <span className={styles.statLabel}>Transfer Volume ({systemStats.totalTransfers} txs)</span>
+                  <span className={styles.statVal}>
+                    ${systemStats.transferVolumeUsdc.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {isContractOwner && (
               <div className={styles.statCard} style={{ marginBottom: 24, textAlign: "left" }}>
