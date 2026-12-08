@@ -186,6 +186,13 @@ export const REMITTANCE_ESCROW_ABI = [
   },
   {
     type: "function",
+    name: "nextOrderId",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
     name: "orders",
     stateMutability: "view",
     inputs: [{ name: "", type: "uint256" }],
