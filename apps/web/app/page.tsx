@@ -58,8 +58,8 @@ export default function Home() {
     {
       id: 3,
       title: "3. Cash Out Locally",
-      desc: "The recipient checks the nearby storefront directory map on their phone, visits a local partner retail shop, scans the booth QR code, handshakes physical fiat currency, and releases the digital escrow atomically.",
-      stat: "Merchant Commission: 1.5%",
+      desc: "The recipient checks the nearby storefront directory on their phone, visits a local partner booth in Indonesia, shares the pickup code, and receives physical IDR while escrow releases USDC atomically.",
+      stat: "Total Cash-Out Fee: 1.50%",
       icon: <MapPin size={20} className={styles.stepIconColor} />
     }
   ];
@@ -75,7 +75,7 @@ export default function Home() {
     {
       id: 2,
       q: "What is a DePIN cash-out booth?",
-      a: "A DePIN (Decentralized Physical Infrastructure Network) cash-out booth is a local neighborhood retail storefront (like a convenience store, pharmacy, or sari-sari shop) registered on the RemitChain network. Storeowners lock a collateral balance of USDC in the smart contract and earn commissions by settling digital withdrawals for local cash."
+      a: "A DePIN (Decentralized Physical Infrastructure Network) cash-out booth is a local retail storefront (such as a convenience store or money-changer counter) registered on RemitChain. Store owners stake 10+ USDC collateral on-chain and earn commissions by settling digital withdrawals for local IDR cash."
     },
     {
       id: 3,
@@ -115,36 +115,18 @@ export default function Home() {
         {/* Hero Section */}
         <section className={styles.hero}>
           <div className={styles.heroContent}>
-            <div className={styles.badge}>Web3 Cash-out Gateways</div>
+            <div className={styles.badge}>Malaysia–Indonesia Corridor</div>
             <h1 className={styles.heroTitle}>
-              The DePIN Network for <br />
-              Global Remittances
+              Send USDC from Malaysia, <br />
+              Cash Out IDR Locally
             </h1>
             <p className={styles.heroDescription}>
-              RemitChain combines gasless mobile smart wallets with local brick-and-mortar stores to build a decentralized physical cash-out network. Bypassing traditional payment systems to deliver money instantly with zero gas friction.
+              RemitChain pairs gasless smart wallets with verified retail cash-out booths across Indonesia. Check daily-locked Chainlink USD/IDR rates before you send and settle in seconds with zero gas fees.
             </p>
-            
-            {/* Store Download Badges */}
-            <div className={styles.storeBadges}>
-              <div className={styles.storeBadge}>
-                <img src="/apple.png" alt="Apple Store" className={styles.badgeImage} />
-                <div>
-                  <div className={styles.badgeTextSmall}>Download on the</div>
-                  <div className={styles.badgeTextLarge}>App Store</div>
-                </div>
-              </div>
-              <div className={styles.storeBadge}>
-                <img src="/android.png" alt="Google Play" className={styles.badgeImage} />
-                <div>
-                  <div className={styles.badgeTextSmall}>Get it on</div>
-                  <div className={styles.badgeTextLarge}>Google Play</div>
-                </div>
-              </div>
-            </div>
 
-            <div className={styles.heroCtas} style={{ marginTop: "24px" }}>
-              <Link href="/whitepaper" className={styles.btnPrimary}>Read Technical Whitepaper</Link>
-              <a href="#workflow" className={styles.btnSecondary}>Watch Demo Flow</a>
+            <div className={styles.heroCtas}>
+              <Link href="/booth-application" className={styles.btnPrimary}>Apply as Cash-Out Booth</Link>
+              <Link href="/whitepaper" className={styles.btnSecondary}>Read Technical Whitepaper</Link>
             </div>
             
             {/* Tour selectors panel */}

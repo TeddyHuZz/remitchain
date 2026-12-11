@@ -17,13 +17,23 @@ import {
 } from "@phosphor-icons/react";
 import { createWalletClient, createPublicClient, custom, http, parseUnits, formatUnits } from "viem";
 import { polygonAmoy } from "viem/chains";
-import { BOOTH_REGISTRY_ABI, ERC20_ABI, REMITTANCE_ESCROW_ABI } from "@repo/contracts-sdk";
+import {
+  BOOTH_REGISTRY_ABI,
+  CIRCLE_AMOY_USDC_ADDRESS,
+  ERC20_ABI,
+  MOCK_USDC_ABI,
+  REMITTANCE_ESCROW_ABI,
+} from "@repo/contracts-sdk";
 import { toast } from "sonner";
+import {
+  WalletControls,
+  useEip6963Wallet,
+  ensurePolygonAmoyChain,
+  getAmoyGasOverrides,
+} from "../components/WalletControls";
 import styles from "./page.module.css";
 
 export default function BoothApplication() {
-  const [walletAddress, setWalletAddress] = useState<string | null>(null);
-  const [isConnecting, setIsConnecting] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [txStep, setTxStep] = useState<string>("");
   const [formSuccess, setFormSuccess] = useState(false);
@@ -51,28 +61,36 @@ export default function BoothApplication() {
   const [orderIdInput, setOrderIdInput] = useState("");
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [payoutAmountInput, setPayoutAmountInput] = useState("50");
+  const [usdcBalance, setUsdcBalance] = useState<string | null>(null);
+  const [isClaimingFaucet, setIsClaimingFaucet] = useState(false);
 
   const registryAddress = process.env.NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS;
   const escrowAddress = process.env.NEXT_PUBLIC_REMITTANCE_ESCROW_ADDRESS;
-  const usdcAddress = process.env.NEXT_PUBLIC_USDC_ADDRESS || "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582";
+  const usdcAddress = process.env.NEXT_PUBLIC_USDC_ADDRESS || CIRCLE_AMOY_USDC_ADDRESS;
   const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://rpc-amoy.polygon.technology/";
+  const isMockUsdc =
+    usdcAddress.toLowerCase() !== CIRCLE_AMOY_USDC_ADDRESS.toLowerCase() &&
+    process.env.NEXT_PUBLIC_ENABLE_TESTNET_FAUCET !== "false";
 
-  // Auto-connect wallet if already authorized
-  useEffect(() => {
-    const checkConnection = async () => {
-      if (typeof window !== "undefined" && (window as any).ethereum) {
-        try {
-          const accounts = await (window as any).ethereum.request({ method: "eth_accounts" });
-          if (accounts.length > 0) {
-            setWalletAddress(accounts[0]);
-          }
-        } catch (e) {
-          console.error("Wallet check failed", e);
-        }
-      }
-    };
-    checkConnection();
+  const handleAccountReset = useCallback((nextAddress: string | null) => {
+    setFormError(null);
+    if (!nextAddress) {
+      setExistingBooth(null);
+      setExitRequestedAt(0);
+      setStats({ payouts: 0, volume: 0, commissions: 0 });
+    }
   }, []);
+
+  const {
+    providers,
+    selectedDetail,
+    provider,
+    walletAddress,
+    isConnecting,
+    connectWithProvider,
+    switchAccountInCurrent,
+    disconnect,
+  } = useEip6963Wallet(handleAccountReset);
 
   useEffect(() => {
     if (walletAddress && existingBooth?.status === "APPROVED") {
@@ -155,54 +173,138 @@ export default function BoothApplication() {
     checkExistingBooth();
   }, [checkExistingBooth]);
 
-  const ensureCorrectChain = async () => {
-    if (typeof window === "undefined" || !(window as any).ethereum) return;
-    const chainIdHex = "0x13882"; // 80002 in hex for Polygon Amoy
+  const loadUsdcBalance = useCallback(async () => {
+    if (!walletAddress) {
+      setUsdcBalance(null);
+      return;
+    }
     try {
-      await (window as any).ethereum.request({
-        method: "wallet_switchEthereumChain",
-        params: [{ chainId: chainIdHex }],
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(rpcUrl),
       });
-    } catch (switchError: any) {
-      if (switchError.code === 4902) {
-        await (window as any).ethereum.request({
-          method: "wallet_addEthereumChain",
-          params: [
-            {
-              chainId: chainIdHex,
-              chainName: "Polygon Amoy Testnet",
-              nativeCurrency: {
-                name: "POL",
-                symbol: "POL",
-                decimals: 18,
-              },
-              rpcUrls: ["https://rpc-amoy.polygon.technology/"],
-              blockExplorerUrls: ["https://amoy.polygonscan.com/"],
-            },
-          ],
-        });
-      } else {
-        throw switchError;
+      const raw = await publicClient.readContract({
+        address: usdcAddress as `0x${string}`,
+        abi: ERC20_ABI,
+        functionName: "balanceOf",
+        args: [walletAddress as `0x${string}`],
+      });
+      setUsdcBalance(Number(formatUnits(raw, 6)).toFixed(2));
+    } catch {
+      setUsdcBalance(null);
+    }
+  }, [walletAddress, usdcAddress, rpcUrl]);
+
+  useEffect(() => {
+    loadUsdcBalance();
+  }, [loadUsdcBalance]);
+
+  const watchMockUsdc = useCallback(async () => {
+    if (!provider || !isMockUsdc) return;
+    try {
+      await provider.request({
+        method: "wallet_watchAsset",
+        params: {
+          type: "ERC20",
+          options: {
+            address: usdcAddress,
+            symbol: "USDC",
+            decimals: 6,
+          },
+        },
+      });
+    } catch {
+    }
+  }, [provider, isMockUsdc, usdcAddress]);
+
+  useEffect(() => {
+    if (!walletAddress || !provider || !isMockUsdc || typeof window === "undefined") return;
+    const key = `remitchain_watched_${walletAddress.toLowerCase()}_${usdcAddress.toLowerCase()}`;
+    if (sessionStorage.getItem(key) === "1") return;
+    sessionStorage.setItem(key, "1");
+    watchMockUsdc();
+  }, [walletAddress, provider, isMockUsdc, usdcAddress, watchMockUsdc]);
+
+  const handleClaimFaucet = async () => {
+    if (!walletAddress || !isMockUsdc) return;
+    setIsClaimingFaucet(true);
+    setFormError(null);
+    try {
+      const apiRes = await fetch("/api/faucet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: walletAddress }),
+      }).catch(() => null);
+
+      if (apiRes?.ok) {
+        const data = (await apiRes.json()) as {
+          minted?: boolean;
+          configured?: boolean;
+          alreadyFunded?: boolean;
+        };
+        if (data.minted) {
+          toast.success("Claimed 1,000,000 MockUSDC");
+          await loadUsdcBalance();
+          return;
+        }
+        if (data.alreadyFunded) {
+          toast.info("Wallet already has sufficient Test USDC");
+          return;
+        }
       }
+
+      if (!provider) return;
+      await ensureCorrectChain();
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(rpcUrl),
+      });
+      const walletClient = createWalletClient({
+        chain: polygonAmoy,
+        transport: custom(provider),
+      });
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
+      const txHash = await walletClient.writeContract({
+        address: usdcAddress as `0x${string}`,
+        abi: MOCK_USDC_ABI,
+        functionName: "faucet",
+        args: [],
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides,
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      toast.success("Claimed 1,000 MockUSDC");
+      await loadUsdcBalance();
+    } catch (e: any) {
+      setFormError(e?.shortMessage || e?.message || "Failed to claim MockUSDC.");
+    } finally {
+      setIsClaimingFaucet(false);
     }
   };
 
-  const connectWallet = async () => {
-    if (typeof window === "undefined" || !(window as any).ethereum) {
-      toast.error("MetaMask or compatible Web3 wallet not detected.");
+  const handleUseCurrentLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported in this browser.");
       return;
     }
-    setIsConnecting(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoordinates(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
+        toast.success("Coordinates filled from your device location");
+      },
+      () => {
+        toast.error("Location permission denied. Enter latitude, longitude manually.");
+      }
+    );
+  };
+
+  const ensureCorrectChain = async () => {
+    await ensurePolygonAmoyChain(provider);
+  };
+
+  const connectWallet = async () => {
     setFormError(null);
-    try {
-      await ensureCorrectChain();
-      const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" });
-      setWalletAddress(accounts[0]);
-    } catch (e: any) {
-      setFormError(e.message || "Failed to connect wallet.");
-    } finally {
-      setIsConnecting(false);
-    }
+    await connectWithProvider();
   };
 
   const handleApply = async (e: React.FormEvent) => {
@@ -215,6 +317,11 @@ export default function BoothApplication() {
       setFormError("BoothRegistry smart contract address is not configured. Please check your .env.local file.");
       return;
     }
+    const coordParts = coordinates.split(",").map((part) => parseFloat(part.trim()));
+    if (coordParts.length !== 2 || !Number.isFinite(coordParts[0]) || !Number.isFinite(coordParts[1])) {
+      setFormError("Please enter valid coordinates in 'latitude, longitude' format (e.g. -6.2088, 106.8456).");
+      return;
+    }
     if (!storeName || !ownerName || !email || !address || !coordinates || !collateral) return;
 
     setIsSubmitting(true);
@@ -225,7 +332,7 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
@@ -285,12 +392,14 @@ export default function BoothApplication() {
       const collateralAmount = parseUnits(collateral, 6);
 
       setTxStep("Requesting USDC collateral allowance...");
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const approveTxHash = await walletClient.writeContract({
         address: usdcAddress as `0x${string}`,
         abi: ERC20_ABI,
         functionName: "approve",
         args: [registryAddress as `0x${string}`, collateralAmount],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
       
       setTxStep("Confirming USDC allowance transaction on-chain...");
@@ -302,7 +411,8 @@ export default function BoothApplication() {
         abi: BOOTH_REGISTRY_ABI,
         functionName: "applyForBooth",
         args: [ipfsHash, collateralAmount],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
 
       setTxStep("Confirming booth registration on-chain...");
@@ -337,18 +447,20 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
         transport: http(rpcUrl)
       });
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
         functionName: "requestExit",
         args: [],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
       await publicClient.waitForTransactionReceipt({ hash: txHash });
       await checkExistingBooth();
@@ -370,19 +482,21 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
         transport: http(rpcUrl)
       });
       
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
         functionName: "cancelApplication",
         args: [],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
 
       setTxStep("Confirming collateral withdrawal on-chain...");
@@ -424,19 +538,21 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
         transport: http(rpcUrl)
       });
 
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: escrowAddress as `0x${string}`,
         abi: REMITTANCE_ESCROW_ABI,
         functionName: "claimOrder",
         args: [BigInt(orderIdInput.trim()), verificationCode.trim()],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
 
       await publicClient.waitForTransactionReceipt({ hash: txHash });
@@ -491,21 +607,17 @@ export default function BoothApplication() {
             <span>RemitChain Booths</span>
           </div>
           <div>
-            {walletAddress ? (
-              <div className={styles.walletDisplay}>
-                <Wallet size={14} />
-                <span>{walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}</span>
-              </div>
-            ) : (
-              <button 
-                className={styles.connectBtn} 
-                onClick={connectWallet}
-                disabled={isConnecting}
-              >
-                {isConnecting ? <Loader2 size={14} className={styles.spin} /> : <Wallet size={14} />}
-                <span>Connect Wallet</span>
-              </button>
-            )}
+            <WalletControls
+              providers={providers}
+              selectedDetail={selectedDetail}
+              walletAddress={walletAddress}
+              isConnecting={isConnecting}
+              onSelectProvider={connectWithProvider}
+              onSwitchAccount={switchAccountInCurrent}
+              onDisconnect={disconnect}
+              walletDisplayClassName={styles.walletDisplay}
+              connectBtnClassName={styles.connectBtn}
+            />
           </div>
         </div>
       </header>
@@ -536,10 +648,18 @@ export default function BoothApplication() {
               <span className={`${styles.portalStatusBadge} ${
                 existingBooth.status === "PENDING" ? styles.badgePending :
                 existingBooth.status === "APPROVED" ? styles.badgeApproved : styles.badgeRejected
-              }`}>
-                {existingBooth.status === "PENDING" && "🟡 Awaiting Vetting"}
-                {existingBooth.status === "APPROVED" && "🟢 Active Network Booth"}
-                {existingBooth.status === "REJECTED" && "🔴 Rejected & Refunded"}
+              }`} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  backgroundColor:
+                    existingBooth.status === "PENDING" ? "#F59E0B" :
+                    existingBooth.status === "APPROVED" ? "#10B981" : "#EF4444"
+                }} />
+                {existingBooth.status === "PENDING" && "Awaiting Vetting"}
+                {existingBooth.status === "APPROVED" && "Active Network Booth"}
+                {existingBooth.status === "REJECTED" && "Rejected & Refunded"}
               </span>
               <h1 className={styles.sectionTitle} style={{ marginTop: "12px" }}>DePIN Merchant Portal</h1>
               <p className={styles.sectionSubtitle}>
@@ -841,6 +961,65 @@ export default function BoothApplication() {
               </div>
             )}
 
+            {isMockUsdc && walletAddress && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "12px 16px",
+                  borderRadius: 12,
+                  background: "rgba(255,255,255,0.03)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  marginBottom: 16,
+                }}
+              >
+                <div style={{ fontSize: 13 }}>
+                  <span style={{ color: "#94A3B8" }}>Testnet MockUSDC: </span>
+                  <strong style={{ fontFamily: "var(--font-mono)" }}>
+                    {usdcBalance !== null ? `${usdcBalance} USDC` : "Loading..."}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={watchMockUsdc}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(255,255,255,0.14)",
+                      background: "transparent",
+                      color: "#E2E8F0",
+                      fontSize: 12,
+                      fontWeight: 500,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Import Token
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClaimFaucet}
+                    disabled={isClaimingFaucet}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(16, 185, 129, 0.35)",
+                      background: "rgba(16, 185, 129, 0.12)",
+                      color: "#10B981",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {isClaimingFaucet ? "Claiming..." : "Claim Test USDC"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <form className={styles.applyForm} onSubmit={handleApply}>
               <div className={styles.formGrid}>
                 <div className={styles.formField}>
@@ -915,7 +1094,7 @@ export default function BoothApplication() {
                     <input 
                       type="text" 
                       className={styles.formInput} 
-                      placeholder="e.g. 128 Rizal Avenue, Manila, Philippines"
+                      placeholder="e.g. Jl. Sudirman No. 12, Jakarta, Indonesia"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       required
@@ -925,13 +1104,30 @@ export default function BoothApplication() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.fieldLabel}>Geographical Coordinates (Latitude, Longitude)</label>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label className={styles.fieldLabel}>Geographical Coordinates (Latitude, Longitude)</label>
+                    <button
+                      type="button"
+                      onClick={handleUseCurrentLocation}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "#3B82F6",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      Use current location
+                    </button>
+                  </div>
                   <div className={styles.inputIconWrapper}>
                     <MapPin size={14} className={styles.inputIcon} />
                     <input 
                       type="text" 
                       className={styles.formInput} 
-                      placeholder="e.g. 14.5995, 120.9842"
+                      placeholder="e.g. -6.2088, 106.8456"
                       value={coordinates}
                       onChange={(e) => setCoordinates(e.target.value)}
                       required

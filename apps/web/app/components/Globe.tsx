@@ -114,11 +114,12 @@ export default function Globe() {
           const gateways = [
             ...(customGateway ? [`${customGateway}/ipfs/${ipfsHash}`] : []),
             `https://gateway.pinata.cloud/ipfs/${ipfsHash}`,
-            `https://ipfs.io/ipfs/${ipfsHash}`
+            `https://ipfs.io/ipfs/${ipfsHash}`,
+            `https://dweb.link/ipfs/${ipfsHash}`
           ];
           for (const url of gateways) {
             try {
-              const res = await fetch(url, { signal: AbortSignal.timeout(2500) });
+              const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
               if (res.ok) return await res.json();
             } catch {
               continue;
@@ -131,29 +132,28 @@ export default function Globe() {
           approvedEntries.map(async ({ addr, res }) => {
             const [ipfsHash, collateralRaw] = res.result;
             const meta = await fetchIpfsMeta(ipfsHash);
-            if (!meta?.coordinates) return null;
-            const coords = String(meta.coordinates).split(",");
-            if (coords.length !== 2) return null;
-            const lat = parseFloat(coords[0] ?? "");
-            const lng = parseFloat(coords[1] ?? "");
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const coords = String(meta?.coordinates ?? "").split(",");
+            const parsedLat = coords.length === 2 ? parseFloat(coords[0] ?? "") : NaN;
+            const parsedLng = coords.length === 2 ? parseFloat(coords[1] ?? "") : NaN;
+            const lat = Number.isFinite(parsedLat) ? parsedLat : -6.2088;
+            const lng = Number.isFinite(parsedLng) ? parsedLng : 106.8456;
             return {
               lat,
               lng,
-              name: meta.storeName || `Booth ${addr.slice(0, 6)}`,
-              address: meta.address || "No address provided",
-              email: meta.email || "No email provided",
-              owner: meta.ownerName || "Unknown",
+              name: meta?.storeName || `Booth ${addr.slice(0, 6)}`,
+              address: meta?.address || "No address provided",
+              email: meta?.email || "Private",
+              owner: meta?.ownerName || "Verified Operator",
               collateral: Number(formatUnits(collateralRaw, 6)),
-              coordinates: meta.coordinates,
+              coordinates: meta?.coordinates || `${lat}, ${lng}`,
               status: "Active"
             } as BoothPoint;
           })
         );
 
         const points = settled
-          .filter((r): r is PromiseFulfilledResult<BoothPoint | null> => r.status === "fulfilled" && r.value !== null)
-          .map((r) => r.value!);
+          .filter((r): r is PromiseFulfilledResult<BoothPoint> => r.status === "fulfilled")
+          .map((r) => r.value);
         setBooths(points);
       } catch (err) {
         console.error("Failed to load booths for globe", err);
@@ -417,26 +417,37 @@ export default function Globe() {
 
           <AnimatePresence>
             {selectedBooth && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              <div
                 style={{
                   position: "absolute",
-                  top: "50%",
-                  left: "50%",
-                  transform: "translate(-50%, -50%)",
-                  backgroundColor: "rgba(13, 19, 31, 0.96)",
-                  border: "1px solid rgba(255, 255, 255, 0.16)",
-                  borderRadius: "16px",
-                  padding: "24px",
-                  width: "90%",
-                  maxWidth: "360px",
-                  backdropFilter: "blur(12px)",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "16px",
+                  pointerEvents: "none",
                   zIndex: 1002
                 }}
               >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.95 }}
+                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                  style={{
+                    position: "relative",
+                    pointerEvents: "auto",
+                    backgroundColor: "rgba(13, 19, 31, 0.96)",
+                    border: "1px solid rgba(255, 255, 255, 0.16)",
+                    borderRadius: "16px",
+                    padding: "24px",
+                    width: "100%",
+                    maxWidth: "360px",
+                    maxHeight: "100%",
+                    overflowY: "auto",
+                    backdropFilter: "blur(12px)"
+                  }}
+                >
                 <button
                   onClick={() => setSelectedBooth(null)}
                   style={{
@@ -505,7 +516,8 @@ export default function Globe() {
                     Close Inspection
                   </button>
                 </div>
-              </motion.div>
+                </motion.div>
+              </div>
             )}
           </AnimatePresence>
         </div>

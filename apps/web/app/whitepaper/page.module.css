@@ -103,7 +103,7 @@
   color: var(--text-description);
   font-size: 14px;
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .navLink:hover {

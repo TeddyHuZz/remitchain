@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -8,7 +8,6 @@ import {
   ShieldWarning as ShieldAlert,
   Check,
   X,
-  SignOut as LogOut,
   Wallet,
   SpinnerGap as Loader2,
   Warning as AlertTriangle
@@ -18,6 +17,12 @@ import { polygonAmoy } from "viem/chains";
 import { BOOTH_REGISTRY_ABI } from "@repo/contracts-sdk";
 import { toast } from "sonner";
 import type { AdminStats } from "../../lib/adminStats";
+import {
+  WalletControls,
+  useEip6963Wallet,
+  ensurePolygonAmoyChain,
+  getAmoyGasOverrides,
+} from "../components/WalletControls";
 import styles from "./page.module.css";
 
 interface Applicant {
@@ -38,8 +43,6 @@ export default function AdminDashboard() {
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [loginError, setLoginError] = useState("");
 
-  const [walletAddress, setWalletAddress] = useState<string | null>(null);
-  const [isConnecting, setIsConnecting] = useState(false);
   const [isContractOwner, setIsContractOwner] = useState(false);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [adminAddresses, setAdminAddresses] = useState<string[]>([]);
@@ -56,26 +59,32 @@ export default function AdminDashboard() {
   const [txPending, setTxPending] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
+  const [walletMenuSignal, setWalletMenuSignal] = useState(0);
+  const autoLoginAttemptedForRef = useRef<string | null>(null);
 
   const registryAddress = process.env.NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS;
   const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://rpc-amoy.polygon.technology/";
 
-  // Auto-connect wallet if already authorized
-  useEffect(() => {
-    const checkConnection = async () => {
-      if (typeof window !== "undefined" && (window as any).ethereum) {
-        try {
-          const accounts = await (window as any).ethereum.request({ method: "eth_accounts" });
-          if (accounts.length > 0) {
-            setWalletAddress(accounts[0]);
-          }
-        } catch (e) {
-          console.error("Wallet check failed", e);
-        }
-      }
-    };
-    checkConnection();
+  const handleAccountReset = useCallback(() => {
+    autoLoginAttemptedForRef.current = null;
+    setIsAuthorized(false);
+    setAuthSession(null);
+    setSystemStats(null);
+    setIsContractOwner(false);
+    setIsAdminUser(false);
+    setLoginError("");
   }, []);
+
+  const {
+    providers,
+    selectedDetail,
+    provider,
+    walletAddress,
+    isConnecting,
+    connectWithProvider,
+    switchAccountInCurrent,
+    disconnect,
+  } = useEip6963Wallet(handleAccountReset);
 
   useEffect(() => {
     const checkAdminAccess = async () => {
@@ -188,11 +197,12 @@ export default function AdminDashboard() {
         const gateways = [
           ...(customGateway ? [`${customGateway}/ipfs/${ipfsHash}`] : []),
           `https://gateway.pinata.cloud/ipfs/${ipfsHash}`,
-          `https://ipfs.io/ipfs/${ipfsHash}`
+          `https://ipfs.io/ipfs/${ipfsHash}`,
+          `https://dweb.link/ipfs/${ipfsHash}`
         ];
         for (const url of gateways) {
           try {
-            const metaRes = await fetch(url, { signal: AbortSignal.timeout(3000) });
+            const metaRes = await fetch(url, { signal: AbortSignal.timeout(8000) });
             if (metaRes.ok) return await metaRes.json();
           } catch {
             continue;
@@ -201,26 +211,67 @@ export default function AdminDashboard() {
         return null;
       };
 
+      let merchantMap = new Map<
+        string,
+        {
+          store_name?: string;
+          owner_name?: string;
+          email?: string;
+          physical_address?: string;
+          coordinates?: string;
+        }
+      >();
+      if (authSession) {
+        const merchantsRes = await fetch("/api/merchants", {
+          headers: {
+            "x-wallet-address": authSession.address,
+            "x-wallet-signature": authSession.signature,
+            "x-wallet-timestamp": String(authSession.timestamp),
+          },
+        }).catch(() => null);
+        if (merchantsRes?.ok) {
+          const data = (await merchantsRes.json()) as {
+            merchants?: Array<{
+              wallet_address: string;
+              store_name?: string;
+              owner_name?: string;
+              email?: string;
+              physical_address?: string;
+              coordinates?: string;
+            }>;
+          };
+          for (const row of data.merchants ?? []) {
+            merchantMap.set(row.wallet_address.toLowerCase(), row);
+          }
+        }
+      }
+
       const settled = await Promise.allSettled(
         addresses.map(async (addr, idx) => {
           const entry = boothResults[idx];
           if (!entry || entry.status !== "success") return null;
           const [ipfsHash, collateralRaw, statusNum, submittedAtRaw] = entry.result;
+          const pii = merchantMap.get(addr.toLowerCase());
           const applicant: Applicant = {
             address: addr,
             ipfsHash,
             collateral: Number(formatUnits(collateralRaw, 6)),
             status: statusMap[statusNum] || "PENDING",
-            submittedAt: Number(submittedAtRaw) * 1000
+            submittedAt: Number(submittedAtRaw) * 1000,
+            storeName: pii?.store_name,
+            ownerName: pii?.owner_name,
+            email: pii?.email,
+            addressText: pii?.physical_address,
+            coordinates: pii?.coordinates,
           };
           if (ipfsHash) {
             const meta = await fetchIpfsMeta(ipfsHash);
             if (meta) {
-              applicant.storeName = meta.storeName;
-              applicant.ownerName = meta.ownerName;
-              applicant.email = meta.email;
-              applicant.addressText = meta.address;
-              applicant.coordinates = meta.coordinates;
+              applicant.storeName = applicant.storeName || meta.storeName;
+              applicant.ownerName = applicant.ownerName || meta.ownerName;
+              applicant.email = applicant.email || meta.email;
+              applicant.addressText = applicant.addressText || meta.address;
+              applicant.coordinates = applicant.coordinates || meta.coordinates;
               applicant.description = meta.description;
             }
           }
@@ -234,7 +285,7 @@ export default function AdminDashboard() {
 
       setApplicants(loaded.reverse());
     } catch (e: any) {
-      setActionError(e.message || "Failed to load booth list from contract.");
+      setActionError(e?.shortMessage || e?.message || "Failed to load booth list from contract.");
     } finally {
       setIsLoadingList(false);
     }
@@ -244,40 +295,18 @@ export default function AdminDashboard() {
     if (isAuthorized && registryAddress) {
       loadApplicants();
     }
-  }, [isAuthorized, registryAddress]);
+  }, [isAuthorized, registryAddress, authSession]);
 
   const connectWallet = async () => {
-    if (typeof window === "undefined" || !(window as any).ethereum) {
-      toast.error("MetaMask or compatible Web3 wallet not detected.");
-      return;
-    }
-    setIsConnecting(true);
     setActionError(null);
-    try {
-      const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" });
-      setWalletAddress(accounts[0]);
-    } catch (e: any) {
-      setActionError(e.message || "Failed to connect wallet.");
-    } finally {
-      setIsConnecting(false);
-    }
+    await connectWithProvider();
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performAdminSignIn = useCallback(async () => {
+    if (!provider || !walletAddress || !registryAddress) return;
     setLoginError("");
-    if (typeof window === "undefined" || !(window as any).ethereum) {
-      setLoginError("MetaMask or compatible Web3 wallet is required.");
-      return;
-    }
-    if (!registryAddress) {
-      setLoginError("BoothRegistry contract address is not configured.");
-      return;
-    }
     try {
-      const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" });
-      const activeAccount = accounts[0] as `0x${string}`;
-      setWalletAddress(activeAccount);
+      const activeAccount = walletAddress as `0x${string}`;
 
       const publicClient = createPublicClient({
         chain: polygonAmoy,
@@ -303,7 +332,7 @@ export default function AdminDashboard() {
 
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
       const loginTimestamp = Date.now();
       const loginSignature = await walletClient.signMessage({
@@ -322,66 +351,43 @@ export default function AdminDashboard() {
       const message = err instanceof Error ? err.message : "Wallet authentication failed.";
       setLoginError(message);
     }
-  };
+  }, [provider, walletAddress, registryAddress, rpcUrl]);
 
-  const handleLogout = () => {
-    setIsAuthorized(false);
-    setAuthSession(null);
-    setSystemStats(null);
+  useEffect(() => {
+    if (!walletAddress || !provider || !isAdminUser || isAuthorized) return;
+    const key = walletAddress.toLowerCase();
+    if (autoLoginAttemptedForRef.current === key) return;
+    autoLoginAttemptedForRef.current = key;
+    performAdminSignIn();
+  }, [walletAddress, provider, isAdminUser, isAuthorized, performAdminSignIn]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError("");
+    if (!provider || !walletAddress) {
+      if (providers.length === 1) {
+        await connectWithProvider(providers[0]);
+      } else {
+        setWalletMenuSignal((prev) => prev + 1);
+      }
+      return;
+    }
+    if (!registryAddress) {
+      setLoginError("BoothRegistry contract address is not configured.");
+      return;
+    }
+    await performAdminSignIn();
   };
 
   const ensureCorrectChain = async () => {
-    if (typeof window === "undefined" || !(window as any).ethereum) return;
-    const chainIdHex = "0x13882"; // 80002 in hex for Polygon Amoy
-    try {
-      await (window as any).ethereum.request({
-        method: "wallet_switchEthereumChain",
-        params: [{ chainId: chainIdHex }],
-      });
-    } catch (switchError: any) {
-      if (switchError.code === 4902) {
-        try {
-          await (window as any).ethereum.request({
-            method: "wallet_addEthereumChain",
-            params: [
-              {
-                chainId: chainIdHex,
-                chainName: "Polygon Amoy Testnet",
-                nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-                rpcUrls: ["https://rpc-amoy.polygon.technology/"],
-                blockExplorerUrls: ["https://amoy.polygonscan.com/"],
-              },
-            ],
-          });
-        } catch (addError) {
-          console.error("Failed to add network", addError);
-        }
-      }
-      console.error("Failed to switch network", switchError);
-    }
+    await ensurePolygonAmoyChain(provider);
   };
 
   const handleReview = async (vendor: string, newStatus: number) => {
-    let currentWallet = walletAddress;
-
-    // Auto-connect if wallet is disconnected
-    if (!currentWallet) {
-      if (typeof window === "undefined" || !(window as any).ethereum) {
-        toast.error("MetaMask or compatible Web3 wallet not detected.");
-        return;
-      }
-      setIsConnecting(true);
-      setActionError(null);
-      try {
-        const accounts = await (window as any).ethereum.request({ method: "eth_requestAccounts" });
-        currentWallet = accounts[0];
-        setWalletAddress(currentWallet);
-      } catch (e: any) {
-        setActionError(e.message || "Failed to connect wallet.");
-        setIsConnecting(false);
-        return;
-      }
-      setIsConnecting(false);
+    const currentWallet = walletAddress;
+    if (!currentWallet || !provider) {
+      toast.error("Please connect your admin wallet first.");
+      return;
     }
 
     if (!currentWallet || !registryAddress) return;
@@ -411,21 +417,23 @@ export default function AdminDashboard() {
 
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
 
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
         functionName: "reviewBooth",
         args: [vendor as `0x${string}`, newStatus],
-        account: currentWallet as `0x${string}`
+        account: currentWallet as `0x${string}`,
+        ...gasOverrides
       });
 
       await publicClient.waitForTransactionReceipt({ hash: txHash });
       await loadApplicants(); // Reload
     } catch (e: any) {
-      setActionError(e.message || "Smart contract transaction failed.");
+      setActionError(e?.shortMessage || e?.message || "Smart contract transaction failed.");
     } finally {
       setTxPending(null);
     }
@@ -449,21 +457,23 @@ export default function AdminDashboard() {
       });
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
         functionName: "addAdmin",
         args: [target as `0x${string}`],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
       await publicClient.waitForTransactionReceipt({ hash: txHash });
       setNewAdminInput("");
       toast.success("Admin wallet added on-chain");
       await loadAdmins();
     } catch (err: any) {
-      setActionError(err?.message || "Failed to add admin wallet.");
+      setActionError(err?.shortMessage || err?.message || "Failed to add admin wallet.");
     } finally {
       setAdminTxPending(false);
     }
@@ -481,20 +491,22 @@ export default function AdminDashboard() {
       });
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom((window as any).ethereum)
+        transport: custom(provider)
       });
+      const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
         abi: BOOTH_REGISTRY_ABI,
         functionName: "removeAdmin",
         args: [target as `0x${string}`],
-        account: walletAddress as `0x${string}`
+        account: walletAddress as `0x${string}`,
+        ...gasOverrides
       });
       await publicClient.waitForTransactionReceipt({ hash: txHash });
       toast.success("Admin wallet removed on-chain");
       await loadAdmins();
     } catch (err: any) {
-      setActionError(err?.message || "Failed to remove admin wallet.");
+      setActionError(err?.shortMessage || err?.message || "Failed to remove admin wallet.");
     } finally {
       setAdminTxPending(false);
     }
@@ -526,23 +538,18 @@ export default function AdminDashboard() {
             <span>RemitChain Admin</span>
           </div>
           <div className={styles.headerActions}>
-            {walletAddress ? (
-              <div className={styles.walletDisplay}>
-                <Wallet size={14} />
-                <span>{walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}</span>
-              </div>
-            ) : (
-              <button className={styles.connectBtn} onClick={connectWallet} disabled={isConnecting}>
-                {isConnecting ? <Loader2 size={14} className={styles.spin} /> : <Wallet size={14} />}
-                <span>Connect Wallet</span>
-              </button>
-            )}
-            {isAuthorized && (
-              <button className={styles.logoutButton} onClick={handleLogout}>
-                <LogOut size={14} />
-                <span>Lock Portal</span>
-              </button>
-            )}
+            <WalletControls
+              providers={providers}
+              selectedDetail={selectedDetail}
+              walletAddress={walletAddress}
+              isConnecting={isConnecting}
+              openSignal={walletMenuSignal}
+              onSelectProvider={connectWithProvider}
+              onSwitchAccount={switchAccountInCurrent}
+              onDisconnect={disconnect}
+              walletDisplayClassName={styles.walletDisplay}
+              connectBtnClassName={styles.connectBtn}
+            />
           </div>
         </div>
       </header>
@@ -560,13 +567,13 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {walletAddress && !isContractOwner && registryAddress && (
+        {walletAddress && !isAdminUser && registryAddress && (
           <div className={styles.warningPanel}>
             <ShieldAlert size={20} className={styles.warningIcon} style={{ color: "#EF4444" }} />
             <div>
-              <h4 className={styles.warningTitle} style={{ color: "#EF4444" }}>Non-Owner Wallet Connected</h4>
+              <h4 className={styles.warningTitle} style={{ color: "#EF4444" }}>Non-Admin Wallet Connected</h4>
               <p className={styles.warningDesc}>
-                Your wallet is not the designated Owner of the registry contract. You can inspect submissions, but writing approval statuses will reject on-chain.
+                Your wallet is not an authorized BoothRegistry owner or delegated admin. Writing approval statuses will revert on-chain.
               </p>
             </div>
           </div>
@@ -601,7 +608,7 @@ export default function AdminDashboard() {
               </div>
               <h2 className={styles.loginTitle}>Admin Authentication Required</h2>
               <p className={styles.loginDesc}>
-                Access is restricted to authorized RemitChain foundation personnel. Please enter your terminal security passcode below.
+                Connect an authorized admin wallet and sign a verification message to continue.
               </p>
 
               {loginError && (
@@ -622,7 +629,22 @@ export default function AdminDashboard() {
           /* REVIEW PANEL */
           <section className={styles.adminSection}>
             <div className={styles.sectionHeader}>
-              <h1 className={styles.sectionTitle}>Booth Registry Dashboard</h1>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
+                <h1 className={styles.sectionTitle}>Booth Registry Dashboard</h1>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: "4px 10px",
+                    borderRadius: 999,
+                    background: isContractOwner ? "rgba(16, 185, 129, 0.12)" : "rgba(59, 130, 246, 0.14)",
+                    border: isContractOwner ? "1px solid rgba(16, 185, 129, 0.28)" : "1px solid rgba(59, 130, 246, 0.28)",
+                    color: isContractOwner ? "#10B981" : "#60A5FA",
+                  }}
+                >
+                  {isContractOwner ? "Contract Owner" : "Delegated Admin"}
+                </span>
+              </div>
               <p className={styles.sectionSubtitle}>
                 Review incoming registry applications, inspect collateral lock assertions, and approve stores into the geolocated map directory.
               </p>
@@ -645,7 +667,10 @@ export default function AdminDashboard() {
             </div>
 
             {systemStats && (
-              <div className={styles.statsGrid} style={{ marginTop: 12 }}>
+              <div
+                className={styles.statsGrid}
+                style={{ marginTop: 12, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
+              >
                 <div className={styles.statCard}>
                   <span className={styles.statLabel}>Total Users / Wallets</span>
                   <span className={styles.statVal}>{systemStats.totalUsers}</span>
@@ -722,21 +747,41 @@ export default function AdminDashboard() {
                           fontSize: 12
                         }}
                       >
-                        <span style={{ fontFamily: "monospace" }}>{addr}</span>
-                        <button
-                          type="button"
-                          disabled={adminTxPending}
-                          onClick={() => handleRemoveAdmin(addr)}
-                          style={{
-                            color: "#EF4444",
-                            background: "transparent",
-                            border: "none",
-                            cursor: "pointer",
-                            fontSize: 12
-                          }}
-                        >
-                          Remove
-                        </button>
+                        <span style={{ fontFamily: "var(--font-mono)" }}>
+                          {addr.slice(0, 8)}...{addr.slice(-6)}
+                        </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(addr);
+                              toast.success("Admin address copied");
+                            }}
+                            style={{
+                              color: "#94A3B8",
+                              background: "transparent",
+                              border: "none",
+                              cursor: "pointer",
+                              fontSize: 12
+                            }}
+                          >
+                            Copy
+                          </button>
+                          <button
+                            type="button"
+                            disabled={adminTxPending}
+                            onClick={() => handleRemoveAdmin(addr)}
+                            style={{
+                              color: "#EF4444",
+                              background: "transparent",
+                              border: "none",
+                              cursor: "pointer",
+                              fontSize: 12
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -755,20 +800,26 @@ export default function AdminDashboard() {
               <button 
                 className={`${styles.tabBtn} ${filterStatus === "PENDING" ? styles.tabBtnActive : ""}`}
                 onClick={() => setFilterStatus("PENDING")}
+                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
               >
-                🟡 Pending Vetting ({pendingCount})
+                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#F59E0B" }} />
+                Pending Vetting ({pendingCount})
               </button>
               <button 
                 className={`${styles.tabBtn} ${filterStatus === "APPROVED" ? styles.tabBtnActive : ""}`}
                 onClick={() => setFilterStatus("APPROVED")}
+                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
               >
-                🟢 Active Nodes ({approvedCount})
+                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#10B981" }} />
+                Active Nodes ({approvedCount})
               </button>
               <button 
                 className={`${styles.tabBtn} ${filterStatus === "REJECTED" ? styles.tabBtnActive : ""}`}
                 onClick={() => setFilterStatus("REJECTED")}
+                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
               >
-                🔴 Rejected & Refunded ({rejectedCount})
+                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#EF4444" }} />
+                Rejected & Refunded ({rejectedCount})
               </button>
             </div>
 
@@ -793,7 +844,7 @@ export default function AdminDashboard() {
                   <div key={app.address} className={styles.applicantCard}>
                     <div className={styles.cardHeaderRow}>
                       <div>
-                        <h3 className={styles.storeTitle}>{app.storeName || "Unknown Booth (Resolving Metadata)"}</h3>
+                        <h3 className={styles.storeTitle}>{app.storeName || `Booth ${app.address.slice(0, 6)}...${app.address.slice(-4)}`}</h3>
                         <span className={styles.submittedDate}>
                           Account Address: <code className={styles.codeText}>{app.address}</code>
                         </span>
@@ -803,29 +854,35 @@ export default function AdminDashboard() {
                         <span className={`${styles.statusBadge} ${styles.badgePending}`}>Pending Review</span>
                       )}
                       {app.status === "APPROVED" && (
-                        <span className={`${styles.statusBadge} ${styles.badgeApproved}`}>🟢 Active Booth</span>
+                        <span className={`${styles.statusBadge} ${styles.badgeApproved}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#10B981" }} />
+                          Active Booth
+                        </span>
                       )}
                       {app.status === "REJECTED" && (
-                        <span className={`${styles.statusBadge} ${styles.badgeRejected}`}>🔴 Rejected</span>
+                        <span className={`${styles.statusBadge} ${styles.badgeRejected}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#EF4444" }} />
+                          Rejected
+                        </span>
                       )}
                     </div>
 
                     <div className={styles.detailsGrid}>
                       <div className={styles.detailBlock}>
                         <span className={styles.detailLabel}>Owner</span>
-                        <span className={styles.detailValue}>{app.ownerName || "Loading..."}</span>
+                        <span className={styles.detailValue}>{app.ownerName || "Private (see Neon DB)"}</span>
                       </div>
                       <div className={styles.detailBlock}>
                         <span className={styles.detailLabel}>Email</span>
-                        <span className={styles.detailValue}>{app.email || "Loading..."}</span>
+                        <span className={styles.detailValue}>{app.email || "Private (see Neon DB)"}</span>
                       </div>
                       <div className={styles.detailBlock}>
                         <span className={styles.detailLabel}>Address</span>
-                        <span className={styles.detailValue}>{app.addressText || "Loading..."}</span>
+                        <span className={styles.detailValue}>{app.addressText || "Unavailable"}</span>
                       </div>
                       <div className={styles.detailBlock}>
                         <span className={styles.detailLabel}>Coordinates</span>
-                        <span className={styles.detailValue}>{app.coordinates || "Loading..."}</span>
+                        <span className={styles.detailValue}>{app.coordinates || "Unavailable"}</span>
                       </div>
                       <div className={styles.detailBlock}>
                         <span className={styles.detailLabel}>On-Chain Collateral</span>
@@ -860,7 +917,7 @@ export default function AdminDashboard() {
                         <button 
                           className={`${styles.actionBtn} ${styles.btnApprove}`}
                           onClick={() => handleReview(app.address, 1)}
-                          disabled={(walletAddress !== null && !isContractOwner) || !registryAddress || txPending !== null || isConnecting}
+                          disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
                         >
                           <Check size={14} />
                           <span>Approve & Add to Directory</span>
@@ -868,7 +925,7 @@ export default function AdminDashboard() {
                         <button 
                           className={`${styles.actionBtn} ${styles.btnReject}`}
                           onClick={() => handleReview(app.address, 2)}
-                          disabled={(walletAddress !== null && !isContractOwner) || !registryAddress || txPending !== null || isConnecting}
+                          disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
                         >
                           <X size={14} />
                           <span>Reject & Refund Stake</span>

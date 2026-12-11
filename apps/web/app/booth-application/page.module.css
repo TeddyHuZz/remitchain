@@ -32,7 +32,7 @@
   align-items: center;
   gap: 8px;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: -0.5px;
   color: #FFFFFF;
 }
@@ -92,7 +92,7 @@
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .tabBtn:hover {
@@ -103,7 +103,6 @@
 .tabBtnActive {
   background-color: var(--primary-indigo);
   color: #FFFFFF;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
 }
 
 /* Sections Header */
@@ -114,7 +113,7 @@
 
 .sectionTitle {
   font-size: 28px;
-  font-weight: 800;
+  font-weight: 600;
   color: #FFFFFF;
   margin-bottom: 12px;
   letter-spacing: -0.5px;
@@ -192,7 +191,6 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--text-description);
-  text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
@@ -240,8 +238,7 @@
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .submitBtn:hover {
@@ -262,8 +259,7 @@
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  transition: all 0.2s;
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .connectBtn:hover {
@@ -340,10 +336,17 @@
   margin-bottom: 4px;
 }
 
+.errorPanel > div {
+  min-width: 0;
+  flex: 1;
+}
+
 .errorDesc {
   font-size: 13px;
   color: var(--text-description);
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* Pending Transaction Panel */
@@ -418,10 +421,9 @@
 
 .portalStatusBadge {
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 600;
   padding: 6px 12px;
   border-radius: 20px;
-  text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
@@ -514,13 +516,12 @@
   font-size: 10px;
   font-weight: 700;
   color: var(--text-muted);
-  text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .metricValue {
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 600;
   color: #FFFFFF;
 }
 
@@ -572,7 +573,7 @@
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 
 .consoleBtn:hover {
@@ -601,7 +602,7 @@
   font-weight: 700;
   cursor: pointer;
   width: 100%;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
   text-align: center;
   margin-top: 8px;
 }
