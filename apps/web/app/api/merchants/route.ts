@@ -18,16 +18,23 @@ export async function GET(request: Request) {
   if (!address || !isAddress(address) || !signature || !Number.isFinite(timestamp)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (Math.abs(Date.now() - timestamp) > 5 * 60 * 1000) {
+  if (Math.abs(Date.now() - timestamp) > 60 * 60 * 1000) {
     return NextResponse.json({ error: "Expired signature" }, { status: 401 });
   }
 
-  const valid = await verifyMessage({
-    address,
-    message: `RemitChain Merchants Read:${address.toLowerCase()}:${timestamp}`,
-    signature: signature as `0x${string}`,
-  });
-  if (!valid) {
+  const [validMerchantsRead, validAdminLogin] = await Promise.all([
+    verifyMessage({
+      address,
+      message: `RemitChain Merchants Read:${address.toLowerCase()}:${timestamp}`,
+      signature: signature as `0x${string}`,
+    }),
+    verifyMessage({
+      address,
+      message: `RemitChain Admin Login:${address.toLowerCase()}:${timestamp}`,
+      signature: signature as `0x${string}`,
+    }),
+  ]);
+  if (!validMerchantsRead && !validAdminLogin) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 
@@ -56,13 +63,14 @@ export async function GET(request: Request) {
     chain: polygonAmoy,
     transport: http(process.env.NEXT_PUBLIC_RPC_URL || AMOY_PUBLIC_RPC),
   });
-  const owner = await publicClient.readContract({
+  const isAdmin = await publicClient.readContract({
     address: registryAddress as `0x${string}`,
     abi: BOOTH_REGISTRY_ABI,
-    functionName: "owner",
+    functionName: "isAdmin",
+    args: [address as `0x${string}`],
   });
-  if (owner.toLowerCase() !== address.toLowerCase()) {
-    return NextResponse.json({ error: "Forbidden: owner signature required" }, { status: 403 });
+  if (!isAdmin) {
+    return NextResponse.json({ error: "Forbidden: admin signature required" }, { status: 403 });
   }
 
   const rows = await db`
