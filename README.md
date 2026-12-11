@@ -175,6 +175,17 @@ pnpm android      # Builds/runs Android app
 
 ---
 
+## Deployed Contracts (Polygon Amoy Testnet, Chain ID `80002`)
+
+| Contract | Address | Explorer |
+| :--- | :--- | :--- |
+| **MockUSDC** | `0x90A66141ceA0debC115F99096E053346D3458e37` | [Polygonscan](https://amoy.polygonscan.com/address/0x90A66141ceA0debC115F99096E053346D3458e37) |
+| **BoothRegistry** | `0xF186E47A637EA5871B19E0b61B1c2CC8995f877A` | [Polygonscan](https://amoy.polygonscan.com/address/0xF186E47A637EA5871B19E0b61B1c2CC8995f877A) |
+| **YieldVault** | `0x5b7eae9FDd39f37C585eDE291a27c152BB47c5fA` | [Polygonscan](https://amoy.polygonscan.com/address/0x5b7eae9FDd39f37C585eDE291a27c152BB47c5fA) |
+| **RemittanceEscrow** | `0xc66707DB5eBDFb3311316C1d28dFca7be186364c` | [Polygonscan](https://amoy.polygonscan.com/address/0xc66707DB5eBDFb3311316C1d28dFca7be186364c) |
+
+---
+
 ## License
 
 This project was developed as a **Final Year Project (FYP)** for academic and demonstration purposes on the Polygon Amoy Testnet.
