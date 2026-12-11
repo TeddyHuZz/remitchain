@@ -20,8 +20,12 @@ export function formatIdr(amountIdr: number): string {
 
 export async function fetchDailyIdrRate(): Promise<DailyIdrRate> {
   if (WEB3_CONFIG.API_URL) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
     try {
-      const res = await fetch(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/fx-rate`);
+      const res = await fetch(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/fx-rate`, {
+        signal: controller.signal,
+      });
       if (res.ok) {
         const data = (await res.json()) as { rate?: number; date?: string };
         if (typeof data.rate === 'number' && data.rate > 0) {
@@ -33,6 +37,8 @@ export async function fetchDailyIdrRate(): Promise<DailyIdrRate> {
         }
       }
     } catch {
+    } finally {
+      clearTimeout(timer);
     }
   }
 

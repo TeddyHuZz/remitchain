@@ -268,10 +268,9 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 4,
-    letterSpacing: -0.5,
   },
   description: {
     fontSize: 13,
@@ -315,7 +314,7 @@ const styles = StyleSheet.create({
   iconArrow: {
     fontSize: 14,
     color: '#94A3B8',
-    fontWeight: '800',
+    fontWeight: '600',
   },
   titleText: {
     fontSize: 14,
@@ -332,7 +331,7 @@ const styles = StyleSheet.create({
   },
   amountText: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   amountSend: {
     color: '#FFFFFF',
@@ -361,7 +360,6 @@ const styles = StyleSheet.create({
   detailsLabel: {
     fontSize: 9,
     color: '#64748B',
-    textTransform: 'uppercase',
     fontWeight: '700',
     letterSpacing: 0.5,
     marginBottom: 2,

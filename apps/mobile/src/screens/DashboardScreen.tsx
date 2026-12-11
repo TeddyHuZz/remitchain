@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -29,7 +29,8 @@ import {
   MagnifyingGlass,
 } from 'phosphor-react-native';
 import { isAddress } from 'viem';
-import { computeIdrEstimate } from '@repo/contracts-sdk';
+import { CIRCLE_AMOY_USDC_ADDRESS, computeIdrEstimate } from '@repo/contracts-sdk';
+import { WEB3_CONFIG } from '../config/env';
 import { THEME } from '../config/theme';
 import { registerPushToken } from '../services/pushService';
 import { fetchDailyIdrRate, formatIdr, DailyIdrRate } from '../services/fxService';
@@ -77,6 +78,16 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
   } | null>(null);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
   const [fxRate, setFxRate] = useState<DailyIdrRate | null>(null);
+  const [fxLoading, setFxLoading] = useState(true);
+  const autoFaucetRequestedRef = useRef(false);
+
+  const loadFxRate = () => {
+    setFxLoading(true);
+    fetchDailyIdrRate()
+      .then(setFxRate)
+      .catch(() => {})
+      .finally(() => setFxLoading(false));
+  };
 
   // Custom transactions submitted in this session
   const [customTxs, setCustomTxs] = useState<TxItem[]>([]);
@@ -90,7 +101,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
   // Load stored data on mount
   useEffect(() => {
     loadStoredData();
-    fetchDailyIdrRate().then(setFxRate).catch(() => {});
+    loadFxRate();
   }, []);
 
   useEffect(() => {
@@ -116,6 +127,30 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     try {
       const bal = await walletService.getUSDCBalance(wallet.smartAccountAddress, wallet.isSimulated);
       setBalance(bal);
+      if (
+        !wallet.isSimulated &&
+        !autoFaucetRequestedRef.current &&
+        WEB3_CONFIG.API_URL &&
+        WEB3_CONFIG.USDC_ADDRESS.toLowerCase() !== CIRCLE_AMOY_USDC_ADDRESS.toLowerCase() &&
+        parseFloat(bal) === 0
+      ) {
+        autoFaucetRequestedRef.current = true;
+        const res = await fetch(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/faucet`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ address: wallet.smartAccountAddress }),
+        }).catch(() => null);
+        if (res?.ok) {
+          const data = (await res.json()) as { minted?: boolean };
+          if (data.minted) {
+            const updatedBal = await walletService.getUSDCBalance(
+              wallet.smartAccountAddress,
+              wallet.isSimulated
+            );
+            setBalance(updatedBal);
+          }
+        }
+      }
     } catch (e) {
       console.warn("Failed to fetch balance:", e);
     } finally {
@@ -454,7 +489,11 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                 <Text style={styles.balanceAmount}>
                   ${balance} <Text style={styles.currency}>USDC</Text>
                 </Text>
-                <Text style={styles.usdEquivalent}>≈ ${balance} USD</Text>
+                <Text style={styles.usdEquivalent}>
+                  {fxRate
+                    ? `≈ ${formatIdr(parseFloat(balance || '0') * fxRate.rate)} IDR`
+                    : `≈ $${balance} USD`}
+                </Text>
               </View>
             </View>
 
@@ -532,14 +571,37 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                         autoCapitalize="none"
                       />
                       {isCashOut && (
-                        <TextInput
-                          style={styles.input}
-                          placeholder="Pickup Code (e.g. REMIT-8821)"
-                          placeholderTextColor="#64748B"
-                          value={pickupCode}
-                          onChangeText={setPickupCode}
-                          autoCapitalize="characters"
-                        />
+                        <View
+                          style={[
+                            styles.input,
+                            {
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{
+                              color: THEME.textPrimary,
+                              fontFamily: THEME.fontMonoSemiBold,
+                              fontSize: 14,
+                            }}
+                          >
+                            {pickupCode}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => {});
+                              setPickupCode(generatePickupCode());
+                            }}
+                            activeOpacity={0.7}
+                          >
+                            <Text style={{ color: THEME.accentPrimaryHover, fontSize: 12, fontWeight: '600' }}>
+                              New Code
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
                       )}
                     </View>
                   ) : (
@@ -639,7 +701,31 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                     </Text>
                   )}
 
-                  {fxRate && (() => {
+                  {(() => {
+                    if (!fxRate) {
+                      return (
+                        <TouchableOpacity
+                          onPress={loadFxRate}
+                          activeOpacity={0.7}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            backgroundColor: THEME.bgElevated,
+                            borderWidth: 1,
+                            borderColor: THEME.borderSubtle,
+                            marginBottom: 10,
+                          }}
+                        >
+                          <Text style={{ color: THEME.textSecondary, fontSize: 12 }}>
+                            {fxLoading
+                              ? 'Fetching Chainlink USD/IDR rate...'
+                              : 'Chainlink USD/IDR rate unavailable (tap to retry)'}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    }
+
                     const parsed = parseFloat(amount);
                     const hasAmount = !isNaN(parsed) && parsed > 0;
                     const usdcForRecipient = isSplit && hasAmount ? (parsed * splitRatio) / 100 : parsed;
@@ -689,9 +775,11 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                     backgroundColor: THEME.accentMintTint,
                     marginBottom: 12,
                   }}>
-                    <Text style={{ color: THEME.textSecondary, fontSize: 12 }}>Traditional Wire: ~$6.50</Text>
+                    <Text style={{ color: THEME.textSecondary, fontSize: 12 }}>
+                      {isCashOut ? 'Escrow + booth fee: 1.50%' : 'Bank wire: ~$6.50'}
+                    </Text>
                     <Text style={{ color: THEME.accentMint, fontSize: 12, fontWeight: '700' }}>
-                      {isCashOut ? 'Fee: 0.50% App + 1.00% Booth' : 'RemitChain: $0.00 Gas'}
+                      {isCashOut ? '$0.00 gas' : 'RemitChain: $0.00 gas'}
                     </Text>
                   </View>
 
@@ -805,7 +893,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                 <Text style={styles.successIconCheck}>✓</Text>
               </View>
 
-              <Text style={styles.modalTitle}>Remittance Sent!</Text>
+              <Text style={styles.modalTitle}>Remittance Sent</Text>
               <Text style={styles.modalAmount}>${recentTx.amount} USDC</Text>
               {recentTx.estimatedIdr ? (
                 <Text style={{ color: THEME.accentMint, fontSize: 14, fontWeight: '600', marginBottom: 12 }}>
@@ -922,9 +1010,8 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
-    letterSpacing: -0.5,
   },
   headerSubtitle: {
     fontSize: 13,
@@ -962,7 +1049,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8',
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
   },
   badge: {
@@ -1055,7 +1141,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8',
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
   },
   refreshButton: {
@@ -1077,9 +1162,10 @@ const styles = StyleSheet.create({
   },
   balanceAmount: {
     fontSize: 32,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
   },
   currency: {
     fontSize: 20,
@@ -1091,6 +1177,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 2,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   actionsRow: {
     flexDirection: 'row',
@@ -1132,10 +1219,9 @@ const styles = StyleSheet.create({
   },
   sendTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 4,
-    letterSpacing: -0.3,
   },
   sendDescription: {
     fontSize: 11,
@@ -1186,7 +1272,7 @@ const styles = StyleSheet.create({
   maxButtonText: {
     color: '#3B82F6',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   sendButton: {
     backgroundColor: '#2563EB',
@@ -1194,7 +1280,7 @@ const styles = StyleSheet.create({
     height: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#2563EB',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -1229,7 +1315,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#10B981',
     marginBottom: 6,
-    textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   receiptLabel: {
@@ -1317,20 +1402,19 @@ const styles = StyleSheet.create({
   successIconCheck: {
     color: '#10B981',
     fontSize: 24,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 4,
   },
   modalAmount: {
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 20,
-    letterSpacing: -0.5,
   },
   modalDetails: {
     backgroundColor: '#06090F',
@@ -1351,7 +1435,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
     fontWeight: '600',
-    textTransform: 'uppercase',
   },
   modalDetailValue: {
     fontSize: 12,

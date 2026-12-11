@@ -10,6 +10,7 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { THEME } from '../config/theme';
 import { backupService } from '../services/backupService';
@@ -56,7 +57,11 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
   };
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ paddingBottom: 32 }}
+      showsVerticalScrollIndicator={false}
+    >
       <Text style={styles.title}>Account Profile</Text>
       <Text style={styles.description}>
         Manage your secure smart account credentials, cloud backups, and biometric setup.
@@ -79,7 +84,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
             <Text style={styles.infoLabel}>Smart Wallet Address</Text>
             <TouchableOpacity onPress={() => copyText(wallet.smartAccountAddress, 'smart')} activeOpacity={0.7}>
               <Text style={styles.copyIndicator}>
-                {copiedKey === 'smart' ? 'Copied!' : 'Copy'}
+                {copiedKey === 'smart' ? 'Copied' : 'Copy'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -93,7 +98,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
             <Text style={styles.infoLabel}>Device Owner Key (EOA)</Text>
             <TouchableOpacity onPress={() => copyText(wallet.eoaAddress, 'eoa')} activeOpacity={0.7}>
               <Text style={styles.copyIndicator}>
-                {copiedKey === 'eoa' ? 'Copied!' : 'Copy'}
+                {copiedKey === 'eoa' ? 'Copied' : 'Copy'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -212,7 +217,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
           </View>
         </View>
       </Modal>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -222,10 +227,9 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 4,
-    letterSpacing: -0.5,
   },
   description: {
     fontSize: 12,
@@ -252,7 +256,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
-    shadowColor: '#2563EB',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -261,12 +265,12 @@ const styles = StyleSheet.create({
   avatarText: {
     color: '#FFFFFF',
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   username: {
     color: '#FFFFFF',
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   role: {
     color: '#64748B',
@@ -281,7 +285,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#94A3B8',
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginBottom: 8,
     marginLeft: 4,
@@ -304,7 +307,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#64748B',
     fontWeight: '600',
-    textTransform: 'uppercase',
   },
   copyIndicator: {
     fontSize: 10,

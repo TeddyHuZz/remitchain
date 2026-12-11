@@ -377,7 +377,7 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
               <Text style={styles.successCheck}>✓</Text>
             </View>
             <Text style={styles.modalTitle}>
-              {lastTxType === 'deposit' ? 'Yield Deposit Successful!' : 'Withdrawal Successful!'}
+              {lastTxType === 'deposit' ? 'Yield Deposit Successful' : 'Withdrawal Successful'}
             </Text>
             <Text style={styles.modalAmount}>${lastTxAmount} USDC</Text>
 
@@ -447,7 +447,6 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 11,
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
   },
   apyBadge: {
@@ -471,7 +470,7 @@ const styles = StyleSheet.create({
   yieldBalanceAmount: {
     color: '#FFFFFF',
     fontSize: 32,
-    fontWeight: '800',
+    fontWeight: '600',
     letterSpacing: -1,
     fontVariant: ['tabular-nums'],
   },
@@ -501,7 +500,6 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     fontWeight: '600',
-    textTransform: 'uppercase',
     marginBottom: 4,
   },
   yieldBreakdownValue: {
@@ -540,7 +538,6 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 11,
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginBottom: 12,
   },
@@ -561,7 +558,6 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     fontWeight: '600',
-    textTransform: 'uppercase',
     marginBottom: 4,
   },
   earningsValue: {
@@ -661,7 +657,7 @@ const styles = StyleSheet.create({
   maxButtonText: {
     color: '#3B82F6',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   actionButton: {
     backgroundColor: '#10B981',
@@ -669,7 +665,7 @@ const styles = StyleSheet.create({
     height: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#10B981',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
@@ -678,7 +674,7 @@ const styles = StyleSheet.create({
   },
   actionButtonWithdraw: {
     backgroundColor: '#2563EB',
-    shadowColor: '#2563EB',
+    shadowColor: '#000',
   },
   actionButtonText: {
     color: '#FFFFFF',
@@ -712,7 +708,6 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 11,
     fontWeight: '700',
-    textTransform: 'uppercase',
     letterSpacing: 0.8,
     marginBottom: 14,
   },
@@ -724,7 +719,7 @@ const styles = StyleSheet.create({
   infoStepNum: {
     color: '#10B981',
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '600',
     width: 20,
     height: 20,
     borderRadius: 10,
@@ -779,20 +774,19 @@ const styles = StyleSheet.create({
   successCheck: {
     color: '#10B981',
     fontSize: 24,
-    fontWeight: '800',
+    fontWeight: '600',
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#FFFFFF',
     marginBottom: 4,
   },
   modalAmount: {
     fontSize: 28,
-    fontWeight: '800',
+    fontWeight: '600',
     color: '#10B981',
     marginBottom: 20,
-    letterSpacing: -0.5,
   },
   modalDetailRow: {
     flexDirection: 'row',
@@ -806,7 +800,6 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     fontWeight: '600',
-    textTransform: 'uppercase',
   },
   modalValue: {
     color: '#F1F5F9',
@@ -827,7 +820,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 20,
     marginBottom: 10,
-    shadowColor: '#2563EB',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 6,
