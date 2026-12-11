@@ -1,5 +1,6 @@
 export const AMOY_CHAIN_ID = 80002;
 export const AMOY_PUBLIC_RPC = "https://rpc-amoy.polygon.technology/";
+export const CIRCLE_AMOY_USDC_ADDRESS = "0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582" as const;
 export const POLYGON_MAINNET_RPC = "https://polygon-bor-rpc.publicnode.com";
 export const CHAINLINK_IDR_USD_FEED_POLYGON = "0x80a5cb83ce268Ed11a6EFC4bBF0beC39dF35Db21" as const;
 export const CASH_OUT_PLATFORM_FEE_BPS = 50;
@@ -39,6 +40,27 @@ export const ERC20_ABI = [
       { name: "amount", type: "uint256" },
     ],
     outputs: [{ name: "", type: "bool" }],
+  },
+] as const;
+
+export const MOCK_USDC_ABI = [
+  ...ERC20_ABI,
+  {
+    type: "function",
+    name: "faucet",
+    stateMutability: "nonpayable",
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
   },
 ] as const;
 
