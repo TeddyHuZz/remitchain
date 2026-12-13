@@ -12,10 +12,8 @@
   top: 0;
   width: 100%;
   z-index: 100;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(30, 41, 59, 0.5);
-  background-color: rgba(7, 9, 19, 0.7);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #070913;
 }
 
 .headerInner {
@@ -127,6 +125,11 @@
   margin: 0 auto;
 }
 
+.portalHeader .sectionSubtitle {
+  margin: 0;
+  max-width: none;
+}
+
 /* Success Panel */
 .successPanel {
   display: flex;
@@ -165,14 +168,13 @@
 
 /* Form Styles */
 .applyForm {
-  background-color: rgba(14, 17, 32, 0.4);
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 16px;
   padding: 32px;
   display: flex;
   flex-direction: column;
   gap: 24px;
-  backdrop-filter: blur(8px);
 }
 
 .formGrid {
@@ -502,14 +504,13 @@
 }
 
 .metricCard {
-  background-color: rgba(14, 17, 32, 0.4);
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  backdrop-filter: blur(8px);
 }
 
 .metricLabel {
@@ -569,7 +570,7 @@
   color: #FFFFFF;
   border: none;
   border-radius: 8px;
-  padding: 0 20px;
+  padding: 12px 20px;
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
@@ -615,4 +616,232 @@
 .cancelBtn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.mainContentDesk {
+  max-width: 1120px;
+}
+
+.deskKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.deskKpiCard {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.deskKpiLabel {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.deskKpiValue {
+  font-size: 24px;
+  font-weight: 600;
+  color: #F8FAFC;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.deskKpiSub {
+  font-size: 12px;
+  color: var(--text-description);
+}
+
+.deskMainGrid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.deskBottomGrid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.deskCard {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.deskCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.deskCardTitle {
+  font-size: 17px;
+  font-weight: 600;
+  color: #F8FAFC;
+}
+
+.stepPills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepPill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.stepPillDone {
+  color: #10B981;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.stepPillActive {
+  color: #93C5FD;
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.codeInputRow {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.codeInput {
+  flex: 1;
+  min-width: 0;
+  background-color: #070B14;
+  border: 1px solid var(--card-border-active);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: #F8FAFC;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.secondaryActionBtn {
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: #E2E8F0;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.secondaryActionBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--card-border-active);
+}
+
+.matchedReceiptBox {
+  background: rgba(16, 185, 129, 0.07);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cashHeroAmount {
+  font-size: 30px;
+  font-weight: 600;
+  color: #F8FAFC;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.receiptDivider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.receiptRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-description);
+}
+
+.receiptRowVal {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: #F8FAFC;
+}
+
+.orderItem {
+  width: 100%;
+  text-align: left;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--card-border);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.orderItem:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--card-border-active);
+}
+
+.orderItemMatched {
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.payoutRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.payoutRow:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+@media (max-width: 900px) {
+  .deskKpiGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .deskMainGrid,
+  .deskBottomGrid {
+    grid-template-columns: 1fr;
+  }
 }

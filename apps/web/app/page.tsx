@@ -11,9 +11,6 @@ import {
   Envelope as Mail,
   CaretDown as ChevronDown,
   Lightning as Zap,
-  CurrencyDollar as DollarSign,
-  Clock,
-  Users,
   Check
 } from "@phosphor-icons/react";
 import styles from "./page.module.css";
@@ -115,7 +112,6 @@ export default function Home() {
         {/* Hero Section */}
         <section className={styles.hero}>
           <div className={styles.heroContent}>
-            <div className={styles.badge}>Malaysia–Indonesia Corridor</div>
             <h1 className={styles.heroTitle}>
               Send USDC from Malaysia, <br />
               Cash Out IDR Locally
@@ -181,24 +177,20 @@ export default function Home() {
         <section className={styles.metricsSection}>
           <div className={styles.metricsGrid}>
             <div className={styles.metricCard}>
-              <DollarSign className={styles.metricIcon} size={20} />
-              <div className={styles.metricValue}>$142,500+</div>
-              <div className={styles.metricLabel}>USDC Transferred</div>
+              <div className={styles.metricValue}>$0.00</div>
+              <div className={styles.metricLabel}>Sponsored Transfer Gas</div>
             </div>
             <div className={styles.metricCard}>
-              <Users className={styles.metricIcon} size={20} />
-              <div className={styles.metricValue}>48 Stores</div>
-              <div className={styles.metricLabel}>Active Merchant Booths</div>
+              <div className={styles.metricValue}>4.50%</div>
+              <div className={styles.metricLabel}>Linear Vault APY</div>
             </div>
             <div className={styles.metricCard}>
-              <Clock className={styles.metricIcon} size={20} />
-              <div className={styles.metricValue}>1.8s</div>
-              <div className={styles.metricLabel}>Average Settlement Time</div>
+              <div className={styles.metricValue}>1.50%</div>
+              <div className={styles.metricLabel}>Escrow & Booth Fee</div>
             </div>
             <div className={styles.metricCard}>
-              <Zap className={styles.metricIcon} size={20} />
-              <div className={styles.metricValue}>$1,840.15</div>
-              <div className={styles.metricLabel}>Gas Fees Sponsored</div>
+              <div className={styles.metricValue}>24h</div>
+              <div className={styles.metricLabel}>Cash-Out Claim Window</div>
             </div>
           </div>
         </section>
@@ -311,7 +303,7 @@ export default function Home() {
             {isSubscribed ? (
               <div className={styles.newsletterSuccess}>
                 <Check size={18} />
-                <span>Thank you for subscribing! We'll keep you in the loop.</span>
+                <span>Subscribed. You will receive deployment and booth updates.</span>
               </div>
             ) : (
               <form onSubmit={handleSubscribe} className={styles.newsletterForm}>

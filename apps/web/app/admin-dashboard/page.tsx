@@ -44,6 +44,7 @@ export default function AdminDashboard() {
   const [loginError, setLoginError] = useState("");
 
   const [isContractOwner, setIsContractOwner] = useState(false);
+  const [contractOwnerAddress, setContractOwnerAddress] = useState<string | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [adminAddresses, setAdminAddresses] = useState<string[]>([]);
   const [newAdminInput, setNewAdminInput] = useState("");
@@ -107,6 +108,7 @@ export default function AdminDashboard() {
             args: [walletAddress as `0x${string}`]
           })
         ]);
+        setContractOwnerAddress(ownerAddr);
         setIsContractOwner(ownerAddr.toLowerCase() === walletAddress.toLowerCase());
         setIsAdminUser(Boolean(adminAllowed));
       } catch (e) {
@@ -344,6 +346,7 @@ export default function AdminDashboard() {
         signature: loginSignature,
         timestamp: loginTimestamp
       });
+      setContractOwnerAddress(ownerAddr);
       setIsContractOwner(ownerAddr.toLowerCase() === activeAccount.toLowerCase());
       setIsAdminUser(true);
       setIsAuthorized(true);
@@ -554,7 +557,13 @@ export default function AdminDashboard() {
         </div>
       </header>
 
-      <main className={styles.mainContent}>
+      <main
+        className={
+          isAuthorized
+            ? `${styles.mainContent} ${styles.mainContentRegistry}`
+            : styles.mainContent
+        }
+      >
         {!registryAddress && (
           <div className={styles.warningPanel}>
             <AlertTriangle size={20} className={styles.warningIcon} />
@@ -628,9 +637,9 @@ export default function AdminDashboard() {
         ) : (
           /* REVIEW PANEL */
           <section className={styles.adminSection}>
-            <div className={styles.sectionHeader}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
-                <h1 className={styles.sectionTitle}>Booth Registry Dashboard</h1>
+            <div className={styles.registryHeader}>
+              <div className={styles.registryTitleRow}>
+                <h1 className={styles.registryTitle}>Booth registry</h1>
                 <span
                   style={{
                     fontSize: 11,
@@ -642,137 +651,313 @@ export default function AdminDashboard() {
                     color: isContractOwner ? "#10B981" : "#60A5FA",
                   }}
                 >
-                  {isContractOwner ? "Contract Owner" : "Delegated Admin"}
+                  {isContractOwner ? "Contract owner" : "Delegated admin"}
                 </span>
               </div>
-              <p className={styles.sectionSubtitle}>
-                Review incoming registry applications, inspect collateral lock assertions, and approve stores into the geolocated map directory.
+              <p className={styles.registrySubtitle}>
+                Review booth applications, check the collateral locked on-chain, and decide who joins the cash-out map.
               </p>
             </div>
 
-            {/* Quick Stats Grid */}
-            <div className={styles.statsGrid}>
-              <div className={styles.statCard}>
-                <span className={styles.statLabel}>Total Applicants</span>
-                <span className={styles.statVal}>{totalCount}</span>
+            <div className={styles.kpiTopGrid}>
+              <div className={`${styles.kpiCard} ${pendingCount > 0 ? styles.kpiCardPending : ""}`}>
+                <span className={styles.kpiLabel}>PENDING REVIEWS</span>
+                <span className={styles.kpiValue} style={{ color: "#F59E0B" }}>{pendingCount}</span>
+                <span className={styles.kpiSub}>
+                  {pendingCount > 0 ? "Need your decision" : "All caught up"}
+                </span>
               </div>
-              <div className={styles.statCard}>
-                <span className={styles.statLabel}>Pending Reviews</span>
-                <span className={styles.statVal} style={{ color: "#F59E0B" }}>{pendingCount}</span>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>ACTIVE BOOTHS</span>
+                <span className={styles.kpiValue} style={{ color: "#10B981" }}>{approvedCount}</span>
+                <span className={styles.kpiSub}>Live on the map</span>
               </div>
-              <div className={styles.statCard}>
-                <span className={styles.statLabel}>Active Booths</span>
-                <span className={styles.statVal} style={{ color: "#10B981" }}>{approvedCount}</span>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>TOTAL APPLICANTS</span>
+                <span className={styles.kpiValue}>{totalCount}</span>
+                <span className={styles.kpiSub}>{rejectedCount} rejected and refunded</span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>USERS / WALLETS</span>
+                <span className={styles.kpiValue}>{systemStats?.totalUsers ?? 0}</span>
+                <span className={styles.kpiSub}>Smart accounts &amp; wallets</span>
               </div>
             </div>
 
-            {systemStats && (
-              <div
-                className={styles.statsGrid}
-                style={{ marginTop: 12, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}
-              >
-                <div className={styles.statCard}>
-                  <span className={styles.statLabel}>Total Users / Wallets</span>
-                  <span className={styles.statVal}>{systemStats.totalUsers}</span>
-                </div>
-                <div className={styles.statCard}>
-                  <span className={styles.statLabel}>Payout Volume ({systemStats.totalPayouts} payouts)</span>
-                  <span className={styles.statVal} style={{ color: "#10B981" }}>
-                    ${systemStats.payoutVolumeUsdc.toFixed(2)}
-                  </span>
-                </div>
-                <div className={styles.statCard}>
-                  <span className={styles.statLabel}>Payout Success Rate</span>
-                  <span className={styles.statVal} style={{ color: "#38BDF8" }}>
-                    {systemStats.payoutSuccessRate === null
-                      ? "—"
-                      : `${systemStats.payoutSuccessRate}%`}
-                  </span>
-                </div>
-                <div className={styles.statCard}>
-                  <span className={styles.statLabel}>Transfer Volume ({systemStats.totalTransfers} txs)</span>
-                  <span className={styles.statVal}>
-                    ${systemStats.transferVolumeUsdc.toFixed(2)}
-                  </span>
-                </div>
+            <div className={styles.kpiBottomGrid}>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>TRANSFER VOLUME</span>
+                <span className={styles.kpiValue}>
+                  ${(systemStats?.transferVolumeUsdc ?? 0).toFixed(2)}
+                </span>
+                <span className={styles.kpiSub}>
+                  {systemStats?.totalTransfers ?? 0} transfers
+                </span>
               </div>
-            )}
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>PAYOUT VOLUME</span>
+                <span className={styles.kpiValue} style={{ color: "#10B981" }}>
+                  ${(systemStats?.payoutVolumeUsdc ?? 0).toFixed(2)}
+                </span>
+                <span className={styles.kpiSub}>
+                  {systemStats?.totalPayouts ?? 0} payouts claimed
+                </span>
+              </div>
+              <div className={styles.kpiCard}>
+                <span className={styles.kpiLabel}>PAYOUT SUCCESS RATE</span>
+                <span className={styles.kpiValue}>
+                  {systemStats?.payoutSuccessRate === null || systemStats?.payoutSuccessRate === undefined
+                    ? "—"
+                    : `${systemStats.payoutSuccessRate}%`}
+                </span>
+                <span className={styles.kpiSub}>
+                  {systemStats?.totalEscrowOrders ?? 0} escrow orders
+                </span>
+              </div>
+            </div>
 
-            {isContractOwner && (
-              <div className={styles.statCard} style={{ marginBottom: 24, textAlign: "left" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <span className={styles.statLabel}>Delegated Admin Wallets ({adminAddresses.length})</span>
-                  {isAdminUser && (
-                    <span style={{ fontSize: 12, color: "#10B981" }}>Owner Access</span>
+            <div className={styles.registryMainGrid}>
+              <div>
+                <div className={styles.appsHeaderBar}>
+                  <h2 className={styles.appsTitle}>Booth applications</h2>
+                  <div className={styles.appsFilterPills}>
+                    <button
+                      type="button"
+                      className={`${styles.filterPill} ${filterStatus === "ALL" ? styles.filterPillActive : ""}`}
+                      onClick={() => setFilterStatus("ALL")}
+                    >
+                      All {totalCount}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.filterPill} ${filterStatus === "PENDING" ? styles.filterPillActive : ""}`}
+                      onClick={() => setFilterStatus("PENDING")}
+                    >
+                      Pending {pendingCount}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.filterPill} ${filterStatus === "APPROVED" ? styles.filterPillActive : ""}`}
+                      onClick={() => setFilterStatus("APPROVED")}
+                    >
+                      Active {approvedCount}
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.filterPill} ${filterStatus === "REJECTED" ? styles.filterPillActive : ""}`}
+                      onClick={() => setFilterStatus("REJECTED")}
+                    >
+                      Rejected {rejectedCount}
+                    </button>
+                  </div>
+                </div>
+
+                <div className={styles.applicantsList}>
+                  {isLoadingList ? (
+                    <div className={styles.emptyCard}>
+                      <Loader2 size={32} className={styles.spin} />
+                      <span>Querying on-chain registry state and resolving schemas...</span>
+                    </div>
+                  ) : applicants.length === 0 ? (
+                    <div className={styles.emptyCard}>
+                      <ShieldAlert size={24} className={styles.emptyIcon} />
+                      <span>No applications found in the deployed smart contract.</span>
+                    </div>
+                  ) : filteredApplicants.length === 0 ? (
+                    <div className={styles.emptyCard}>
+                      <ShieldAlert size={24} className={styles.emptyIcon} />
+                      <span>No {filterStatus.toLowerCase()} applications found.</span>
+                    </div>
+                  ) : (
+                    filteredApplicants.map((app) => (
+                      <div key={app.address} className={styles.appCard}>
+                        <div className={styles.cardHeaderRow}>
+                          <div>
+                            <h3 className={styles.storeTitle}>
+                              {app.storeName || `Booth ${app.address.slice(0, 6)}...${app.address.slice(-4)}`}
+                            </h3>
+                            <span className={styles.submittedDate}>
+                              Submitted {new Date(app.submittedAt).toLocaleDateString()} ·{" "}
+                              <code className={styles.codeText}>
+                                {app.address.slice(0, 8)}...{app.address.slice(-6)}
+                              </code>
+                            </span>
+                          </div>
+
+                          {app.status === "PENDING" && (
+                            <span className={`${styles.statusBadge} ${styles.badgePending}`}>Pending review</span>
+                          )}
+                          {app.status === "APPROVED" && (
+                            <span className={`${styles.statusBadge} ${styles.badgeApproved}`}>Active booth</span>
+                          )}
+                          {app.status === "REJECTED" && (
+                            <span className={`${styles.statusBadge} ${styles.badgeRejected}`}>Rejected</span>
+                          )}
+                        </div>
+
+                        <div className={styles.detailsGrid}>
+                          <div className={styles.detailBlock}>
+                            <span className={styles.detailLabel}>OWNER</span>
+                            <span className={styles.detailValue}>{app.ownerName || "Private (see Neon DB)"}</span>
+                          </div>
+                          <div className={styles.detailBlock}>
+                            <span className={styles.detailLabel}>EMAIL</span>
+                            <span className={styles.detailValue}>{app.email || "Private (see Neon DB)"}</span>
+                          </div>
+                          <div className={styles.detailBlock}>
+                            <span className={styles.detailLabel}>STOREFRONT</span>
+                            <span className={styles.detailValue}>{app.addressText || "Unavailable"}</span>
+                          </div>
+                          <div className={styles.detailBlock}>
+                            <span className={styles.detailLabel}>COORDINATES</span>
+                            <span className={styles.detailValue} style={{ fontFamily: "var(--font-mono)" }}>
+                              {app.coordinates || "Unavailable"}
+                            </span>
+                          </div>
+                        </div>
+
+                        {app.description && (
+                          <div className={styles.descriptionBlock}>
+                            <span className={styles.detailLabel}>STORE DESCRIPTION</span>
+                            <p className={styles.descriptionText}>{app.description}</p>
+                          </div>
+                        )}
+
+                        <div className={styles.appCardFooter}>
+                          <div>
+                            <span className={styles.detailLabel} style={{ display: "block" }}>
+                              COLLATERAL LOCKED ON-CHAIN
+                            </span>
+                            <span style={{ color: "#10B981", fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 600 }}>
+                              {app.collateral.toLocaleString("en-US")} USDC
+                            </span>
+                          </div>
+
+                          {app.status === "PENDING" ? (
+                            <div className={styles.appCardButtons}>
+                              <button
+                                type="button"
+                                className={styles.btnRejectQuiet}
+                                onClick={() => handleReview(app.address, 2)}
+                                disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
+                              >
+                                <X size={14} />
+                                <span>Reject and refund</span>
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.btnApproveMint}
+                                onClick={() => handleReview(app.address, 1)}
+                                disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
+                              >
+                                <Check size={14} />
+                                <span>Approve booth</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <a
+                              href={`https://ipfs.io/ipfs/${app.ipfsHash}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.ipfsLink}
+                            >
+                              IPFS: {app.ipfsHash.slice(0, 14)}...
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
-                <form onSubmit={handleAddAdmin} style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-                  <input
-                    type="text"
-                    placeholder="0x... Admin wallet address"
-                    value={newAdminInput}
-                    onChange={(e) => setNewAdminInput(e.target.value)}
-                    disabled={adminTxPending}
-                    style={{
-                      flex: 1,
-                      padding: "8px 12px",
-                      borderRadius: 8,
-                      border: "1px solid rgba(255,255,255,0.12)",
-                      background: "rgba(255,255,255,0.04)",
-                      color: "inherit",
-                      fontSize: 13
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={adminTxPending}
-                    className={styles.loginBtn}
-                    style={{ width: "auto", padding: "8px 16px" }}
-                  >
-                    {adminTxPending ? "Submitting..." : "Add Admin"}
-                  </button>
-                </form>
-                {adminAddresses.length > 0 && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {adminAddresses.map((addr) => (
-                      <div
-                        key={addr}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          background: "rgba(255,255,255,0.03)",
-                          fontSize: 12
-                        }}
-                      >
-                        <span style={{ fontFamily: "var(--font-mono)" }}>
-                          {addr.slice(0, 8)}...{addr.slice(-6)}
-                        </span>
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(addr);
-                              toast.success("Admin address copied");
-                            }}
-                            style={{
-                              color: "#94A3B8",
-                              background: "transparent",
-                              border: "none",
-                              cursor: "pointer",
-                              fontSize: 12
-                            }}
-                          >
-                            Copy
-                          </button>
+                <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 12 }}>
+                  Approving adds the booth to the public map. Rejecting returns the full collateral to the applicant&apos;s wallet in the same transaction.
+                </p>
+              </div>
+
+              <div className={styles.adminSidebarCard}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h3 className={styles.appsTitle}>Admin wallets</h3>
+                  <span className={styles.filterPill} style={{ cursor: "default" }}>
+                    {(contractOwnerAddress ? 1 : 0) + adminAddresses.length}
+                  </span>
+                </div>
+                <p style={{ fontSize: 13, color: "var(--text-description)", lineHeight: 1.5 }}>
+                  Admins can approve and reject booths. Only the contract owner can add or remove admins.
+                </p>
+
+                {isContractOwner && (
+                  <form onSubmit={handleAddAdmin} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    <label style={{ fontSize: 12, color: "var(--text-description)" }}>
+                      Add an admin wallet
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="0x... wallet address"
+                      value={newAdminInput}
+                      onChange={(e) => setNewAdminInput(e.target.value)}
+                      disabled={adminTxPending}
+                      style={{
+                        width: "100%",
+                        padding: "10px 12px",
+                        borderRadius: 8,
+                        border: "1px solid var(--card-border-active)",
+                        background: "#070B14",
+                        color: "#F8FAFC",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: 13
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={adminTxPending}
+                      className={styles.loginBtn}
+                      style={{ width: "100%", padding: "11px 16px" }}
+                    >
+                      {adminTxPending ? "Submitting..." : "Add admin"}
+                    </button>
+                  </form>
+                )}
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {contractOwnerAddress && (
+                    <div className={styles.adminWalletRow}>
+                      <span style={{ fontFamily: "var(--font-mono)", color: "#E2E8F0" }}>
+                        {contractOwnerAddress.slice(0, 8)}...{contractOwnerAddress.slice(-6)}
+                      </span>
+                      <span style={{ color: "#10B981", fontWeight: 600 }}>
+                        {isContractOwner ? "Owner (you)" : "Owner"}
+                      </span>
+                    </div>
+                  )}
+                  {adminAddresses.map((addr) => (
+                    <div key={addr} className={styles.adminWalletRow}>
+                      <span style={{ fontFamily: "var(--font-mono)", color: "#E2E8F0" }}>
+                        {addr.slice(0, 8)}...{addr.slice(-6)}
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(addr);
+                            toast.success("Admin address copied");
+                          }}
+                          style={{
+                            color: "#94A3B8",
+                            background: "transparent",
+                            border: "none",
+                            cursor: "pointer",
+                            fontSize: 12
+                          }}
+                        >
+                          Copy
+                        </button>
+                        {isContractOwner && (
                           <button
                             type="button"
                             disabled={adminTxPending}
                             onClick={() => handleRemoveAdmin(addr)}
                             style={{
-                              color: "#EF4444",
+                              color: "#F87171",
                               background: "transparent",
                               border: "none",
                               cursor: "pointer",
@@ -781,160 +966,12 @@ export default function AdminDashboard() {
                           >
                             Remove
                           </button>
-                        </div>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  ))}
+                </div>
               </div>
-            )}
-
-            {/* Filter Tabs */}
-            <div className={styles.filterTabs}>
-              <button 
-                className={`${styles.tabBtn} ${filterStatus === "ALL" ? styles.tabBtnActive : ""}`}
-                onClick={() => setFilterStatus("ALL")}
-              >
-                All Submissions ({totalCount})
-              </button>
-              <button 
-                className={`${styles.tabBtn} ${filterStatus === "PENDING" ? styles.tabBtnActive : ""}`}
-                onClick={() => setFilterStatus("PENDING")}
-                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#F59E0B" }} />
-                Pending Vetting ({pendingCount})
-              </button>
-              <button 
-                className={`${styles.tabBtn} ${filterStatus === "APPROVED" ? styles.tabBtnActive : ""}`}
-                onClick={() => setFilterStatus("APPROVED")}
-                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#10B981" }} />
-                Active Nodes ({approvedCount})
-              </button>
-              <button 
-                className={`${styles.tabBtn} ${filterStatus === "REJECTED" ? styles.tabBtnActive : ""}`}
-                onClick={() => setFilterStatus("REJECTED")}
-                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
-              >
-                <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#EF4444" }} />
-                Rejected & Refunded ({rejectedCount})
-              </button>
-            </div>
-
-            <div className={styles.applicantsList}>
-              {isLoadingList ? (
-                <div className={styles.emptyCard}>
-                  <Loader2 size={32} className={styles.spin} />
-                  <span>Querying on-chain registry state and resolving IPFS schemas...</span>
-                </div>
-              ) : applicants.length === 0 ? (
-                <div className={styles.emptyCard}>
-                  <ShieldAlert size={24} className={styles.emptyIcon} />
-                  <span>No applications found in the deployed smart contract.</span>
-                </div>
-              ) : filteredApplicants.length === 0 ? (
-                <div className={styles.emptyCard}>
-                  <ShieldAlert size={24} className={styles.emptyIcon} />
-                  <span>No {filterStatus.toLowerCase()} applications found.</span>
-                </div>
-              ) : (
-                filteredApplicants.map((app) => (
-                  <div key={app.address} className={styles.applicantCard}>
-                    <div className={styles.cardHeaderRow}>
-                      <div>
-                        <h3 className={styles.storeTitle}>{app.storeName || `Booth ${app.address.slice(0, 6)}...${app.address.slice(-4)}`}</h3>
-                        <span className={styles.submittedDate}>
-                          Account Address: <code className={styles.codeText}>{app.address}</code>
-                        </span>
-                      </div>
-                      
-                      {app.status === "PENDING" && (
-                        <span className={`${styles.statusBadge} ${styles.badgePending}`}>Pending Review</span>
-                      )}
-                      {app.status === "APPROVED" && (
-                        <span className={`${styles.statusBadge} ${styles.badgeApproved}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#10B981" }} />
-                          Active Booth
-                        </span>
-                      )}
-                      {app.status === "REJECTED" && (
-                        <span className={`${styles.statusBadge} ${styles.badgeRejected}`} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <span style={{ width: 6, height: 6, borderRadius: "50%", backgroundColor: "#EF4444" }} />
-                          Rejected
-                        </span>
-                      )}
-                    </div>
-
-                    <div className={styles.detailsGrid}>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>Owner</span>
-                        <span className={styles.detailValue}>{app.ownerName || "Private (see Neon DB)"}</span>
-                      </div>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>Email</span>
-                        <span className={styles.detailValue}>{app.email || "Private (see Neon DB)"}</span>
-                      </div>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>Address</span>
-                        <span className={styles.detailValue}>{app.addressText || "Unavailable"}</span>
-                      </div>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>Coordinates</span>
-                        <span className={styles.detailValue}>{app.coordinates || "Unavailable"}</span>
-                      </div>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>On-Chain Collateral</span>
-                        <span className={styles.detailValue} style={{ color: "#10B981", fontWeight: 700 }}>
-                          {app.collateral} USDC
-                        </span>
-                      </div>
-                      <div className={styles.detailBlock}>
-                        <span className={styles.detailLabel}>IPFS Metadata Hash</span>
-                        <span className={styles.detailValue}>
-                          <a 
-                            href={`https://ipfs.io/ipfs/${app.ipfsHash}`} 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className={styles.ipfsLink}
-                          >
-                            {app.ipfsHash.slice(0, 16)}...
-                          </a>
-                        </span>
-                      </div>
-                    </div>
-
-                    {app.description && (
-                      <div className={styles.descriptionBlock}>
-                        <span className={styles.detailLabel}>Store Description</span>
-                        <p className={styles.descriptionText}>{app.description}</p>
-                      </div>
-                    )}
-
-                    {app.status === "PENDING" && (
-                      <div className={styles.actionRow}>
-                        <button 
-                          className={`${styles.actionBtn} ${styles.btnApprove}`}
-                          onClick={() => handleReview(app.address, 1)}
-                          disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
-                        >
-                          <Check size={14} />
-                          <span>Approve & Add to Directory</span>
-                        </button>
-                        <button 
-                          className={`${styles.actionBtn} ${styles.btnReject}`}
-                          onClick={() => handleReview(app.address, 2)}
-                          disabled={(walletAddress !== null && !isAdminUser) || !registryAddress || txPending !== null || isConnecting}
-                        >
-                          <X size={14} />
-                          <span>Reject & Refund Stake</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
             </div>
           </section>
         )}

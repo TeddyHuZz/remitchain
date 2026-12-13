@@ -12,10 +12,8 @@
   top: 0;
   width: 100%;
   z-index: 100;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(30, 41, 59, 0.5);
-  background-color: rgba(7, 9, 19, 0.7);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #070913;
 }
 
 .headerInner {
@@ -137,16 +135,14 @@
 }
 
 .loginCard {
-  background-color: rgba(14, 17, 32, 0.5);
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
-  border-radius: 24px;
+  border-radius: 20px;
   padding: 48px 40px;
   max-width: 480px;
   width: 100%;
   text-align: center;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(12px);
-  animation: slideUp 0.3s ease-out;
+  animation: slideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes slideUp {
@@ -338,15 +334,14 @@
 }
 
 .applicantCard {
-  background-color: rgba(14, 17, 32, 0.4);
+  background-color: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 16px;
   padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 20px;
-  backdrop-filter: blur(8px);
-  animation: fadeIn 0.3s ease-out;
+  animation: fadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes fadeIn {
@@ -658,6 +653,248 @@
 
 .tabBtnActive {
   color: #FFFFFF;
-  background-color: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.2);
+  background-color: rgba(37, 99, 235, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.mainContentRegistry {
+  max-width: 1160px;
+}
+
+.registryHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  margin-bottom: 20px;
+}
+
+.registryTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.registryTitle {
+  font-size: 32px;
+  font-weight: 600;
+  color: #F8FAFC;
+  letter-spacing: -0.025em;
+}
+
+.registrySubtitle {
+  font-size: 14px;
+  color: var(--text-description);
+  line-height: 1.5;
+  max-width: 560px;
+}
+
+.kpiTopGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.kpiBottomGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.kpiCard {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kpiCardPending {
+  border-color: rgba(245, 158, 11, 0.32);
+  background: rgba(245, 158, 11, 0.04);
+}
+
+.kpiLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.03em;
+}
+
+.kpiValue {
+  font-size: 26px;
+  font-weight: 600;
+  color: #F8FAFC;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiSub {
+  font-size: 12px;
+  color: var(--text-description);
+}
+
+.registryMainGrid {
+  display: grid;
+  grid-template-columns: 1.65fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.appsHeaderBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.appsTitle {
+  font-size: 17px;
+  font-weight: 600;
+  color: #F8FAFC;
+}
+
+.appsFilterPills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filterPill {
+  background: transparent;
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-description);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.filterPill:hover {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.filterPillActive {
+  color: #F8FAFC;
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(59, 130, 246, 0.4);
+}
+
+.appCard {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.appCardFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.appCardButtons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btnApproveMint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: none;
+  background-color: #6EE7B7;
+  color: #06281E;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btnApproveMint:hover:not(:disabled) {
+  background-color: #34D399;
+}
+
+.btnApproveMint:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btnRejectQuiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background-color: rgba(239, 68, 68, 0.08);
+  color: #F87171;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btnRejectQuiet:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.16);
+}
+
+.btnRejectQuiet:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.adminSidebarCard {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.adminWalletRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+}
+
+@media (max-width: 960px) {
+  .kpiTopGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .kpiBottomGrid {
+    grid-template-columns: 1fr;
+  }
+  .registryMainGrid {
+    grid-template-columns: 1fr;
+  }
 }

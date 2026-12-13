@@ -15,7 +15,16 @@ import {
   Warning as AlertTriangle,
   X
 } from "@phosphor-icons/react";
-import { createWalletClient, createPublicClient, custom, http, parseUnits, formatUnits } from "viem";
+import {
+  createWalletClient,
+  createPublicClient,
+  custom,
+  http,
+  parseUnits,
+  formatUnits,
+  keccak256,
+  toBytes,
+} from "viem";
 import { polygonAmoy } from "viem/chains";
 import {
   BOOTH_REGISTRY_ABI,
@@ -23,6 +32,7 @@ import {
   ERC20_ABI,
   MOCK_USDC_ABI,
   REMITTANCE_ESCROW_ABI,
+  computeIdrEstimate,
 } from "@repo/contracts-sdk";
 import { toast } from "sonner";
 import {
@@ -63,6 +73,18 @@ export default function BoothApplication() {
   const [payoutAmountInput, setPayoutAmountInput] = useState("50");
   const [usdcBalance, setUsdcBalance] = useState<string | null>(null);
   const [isClaimingFaucet, setIsClaimingFaucet] = useState(false);
+  const [usdToIdrRate, setUsdToIdrRate] = useState<number | null>(null);
+  const [cashCounted, setCashCounted] = useState(false);
+  const [boothOrders, setBoothOrders] = useState<
+    Array<{
+      id: number;
+      sender: string;
+      amountUsdc: number;
+      pickupCodeHash: string;
+      expiresAt: number;
+      status: number;
+    }>
+  >([]);
 
   const registryAddress = process.env.NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS;
   const escrowAddress = process.env.NEXT_PUBLIC_REMITTANCE_ESCROW_ADDRESS;
@@ -156,22 +178,85 @@ export default function BoothApplication() {
               });
             }
           }
+
+          fetch("/api/fx-rate")
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data: { rate?: number } | null) => {
+              if (data && typeof data.rate === "number" && data.rate > 0) {
+                setUsdToIdrRate(data.rate);
+              }
+            })
+            .catch(() => {});
+
+          if (escrowAddress) {
+            try {
+              const nextOrderId = await publicClient.readContract({
+                address: escrowAddress as `0x${string}`,
+                abi: REMITTANCE_ESCROW_ABI,
+                functionName: "nextOrderId"
+              });
+              const total = Number(nextOrderId) - 1;
+              if (total > 0) {
+                const startId = Math.max(1, total - 49);
+                const ids = Array.from({ length: total - startId + 1 }, (_, i) => startId + i);
+                const orderResults = await publicClient.multicall({
+                  contracts: ids.map((id) => ({
+                    address: escrowAddress as `0x${string}`,
+                    abi: REMITTANCE_ESCROW_ABI,
+                    functionName: "orders" as const,
+                    args: [BigInt(id)] as const
+                  }))
+                });
+                const mine = ids
+                  .map((id, idx) => {
+                    const entry = orderResults[idx];
+                    if (!entry || entry.status !== "success") return null;
+                    const [sender, booth, amount, pickupCodeHash, expiresAt, orderStatus] = entry.result;
+                    if (booth.toLowerCase() !== walletAddress.toLowerCase()) return null;
+                    return {
+                      id,
+                      sender,
+                      amountUsdc: Number(formatUnits(amount, 6)),
+                      pickupCodeHash,
+                      expiresAt: Number(expiresAt),
+                      status: Number(orderStatus)
+                    };
+                  })
+                  .filter((o): o is NonNullable<typeof o> => o !== null)
+                  .reverse();
+                setBoothOrders(mine);
+              } else {
+                setBoothOrders([]);
+              }
+            } catch {
+              setBoothOrders([]);
+            }
+          }
         }
       } else {
         setExistingBooth(null);
         setExitRequestedAt(0);
+        setBoothOrders([]);
       }
     } catch (e) {
       console.error("Failed to check existing booth", e);
     } finally {
       setCheckingExisting(false);
     }
-  }, [walletAddress, registryAddress, rpcUrl]);
+  }, [walletAddress, registryAddress, escrowAddress, rpcUrl]);
 
   // Check for existing booth application on-chain
   useEffect(() => {
     checkExistingBooth();
   }, [checkExistingBooth]);
+
+  useEffect(() => {
+    if (!walletAddress || existingBooth?.status !== "APPROVED") return;
+    const timer = setInterval(() => {
+      checkExistingBooth();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [walletAddress, existingBooth?.status, checkExistingBooth]);
 
   const loadUsdcBalance = useCallback(async () => {
     if (!walletAddress) {
@@ -369,7 +454,7 @@ export default function BoothApplication() {
       }
 
       const { ipfsHash } = await ipfsResponse.json();
-      setTxStep(`IPFS Upload complete! Hash: ${ipfsHash.slice(0, 8)}...`);
+      setTxStep(`IPFS upload complete (${ipfsHash.slice(0, 8)}...)`);
 
       await fetch("/api/merchants", {
         method: "POST",
@@ -520,14 +605,41 @@ export default function BoothApplication() {
     setShowVerifyModal(true);
   };
 
-  const confirmVerifyTransfer = async () => {
-    const amount = parseFloat(payoutAmountInput);
-    if (isNaN(amount) || amount <= 0) {
-      toast.error("Please enter a valid payout amount.");
-      return;
+  const formatIdrAmount = (usdc: number) => {
+    if (!usdToIdrRate) return null;
+    const netIdr = computeIdrEstimate(usdc, usdToIdrRate, true).netIdr;
+    return `Rp ${netIdr.toLocaleString("en-US")}`;
+  };
+
+  const formatExpiry = (expiresAt: number) => {
+    const remainingSec = Math.max(0, expiresAt - Math.floor(Date.now() / 1000));
+    const hours = Math.floor(remainingSec / 3600);
+    const mins = Math.floor((remainingSec % 3600) / 60);
+    return `${hours}h ${String(mins).padStart(2, "0")}m`;
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const pendingOrders = boothOrders.filter((o) => o.status === 0 && o.expiresAt > nowSec);
+  const claimedOrders = boothOrders.filter((o) => o.status === 1);
+  const awaitingIdrTotal = usdToIdrRate
+    ? pendingOrders.reduce((sum, o) => sum + computeIdrEstimate(o.amountUsdc, usdToIdrRate, true).netIdr, 0)
+    : 0;
+
+  let codeHash: string | null = null;
+  if (verificationCode.trim()) {
+    try {
+      codeHash = keccak256(toBytes(verificationCode.trim()));
+    } catch {
+      codeHash = null;
     }
-    if (!walletAddress || !escrowAddress || !orderIdInput.trim()) {
-      toast.error("Connect your booth wallet, configure NEXT_PUBLIC_REMITTANCE_ESCROW_ADDRESS, and enter the Escrow Order ID.");
+  }
+  const matchedOrder = codeHash
+    ? pendingOrders.find((o) => o.pickupCodeHash.toLowerCase() === codeHash!.toLowerCase()) ?? null
+    : null;
+
+  const executeClaimOrder = async (targetOrderId: number, targetAmountUsdc: number) => {
+    if (!walletAddress || !escrowAddress || !verificationCode.trim()) {
+      toast.error("Connect your booth wallet and enter a pickup code.");
       return;
     }
 
@@ -550,7 +662,7 @@ export default function BoothApplication() {
         address: escrowAddress as `0x${string}`,
         abi: REMITTANCE_ESCROW_ABI,
         functionName: "claimOrder",
-        args: [BigInt(orderIdInput.trim()), verificationCode.trim()],
+        args: [BigInt(targetOrderId), verificationCode.trim()],
         account: walletAddress as `0x${string}`,
         ...gasOverrides
       });
@@ -562,33 +674,47 @@ export default function BoothApplication() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           boothAddress: walletAddress,
-          orderId: Number(orderIdInput.trim()),
-          amountUsdc: amount,
+          orderId: targetOrderId,
+          amountUsdc: targetAmountUsdc,
           txHash
         })
       }).catch(() => {});
 
       const newStats = {
         payouts: stats.payouts + 1,
-        volume: stats.volume + amount,
-        commissions: stats.commissions + (amount * 0.01)
+        volume: stats.volume + targetAmountUsdc,
+        commissions: stats.commissions + targetAmountUsdc * 0.01
       };
-
       setStats(newStats);
       const key = `remitchain_merchant_stats_${walletAddress.toLowerCase()}`;
       localStorage.setItem(key, JSON.stringify(newStats));
 
+      const claimedCode = verificationCode.trim();
       setShowVerifyModal(false);
       setVerificationCode("");
       setOrderIdInput("");
-      toast.success(`Code "${verificationCode}" verified on-chain (tx: ${txHash.slice(0, 10)}...).`);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to claim escrow order on-chain.";
-      setFormError(message);
+      setCashCounted(false);
+      toast.success(`Order #${targetOrderId} claimed on-chain (${claimedCode})`);
+      await checkExistingBooth();
+    } catch (err: any) {
+      setFormError(err?.shortMessage || err?.message || "Failed to claim escrow order on-chain.");
     } finally {
       setIsSubmitting(false);
       setTxStep("");
     }
+  };
+
+  const confirmVerifyTransfer = async () => {
+    const amount = parseFloat(payoutAmountInput);
+    if (isNaN(amount) || amount <= 0) {
+      toast.error("Please enter a valid payout amount.");
+      return;
+    }
+    if (!orderIdInput.trim()) {
+      toast.error("Please enter the Escrow Order ID.");
+      return;
+    }
+    await executeClaimOrder(Number(orderIdInput.trim()), amount);
   };
 
   return (
@@ -622,7 +748,13 @@ export default function BoothApplication() {
         </div>
       </header>
 
-      <main className={styles.mainContent}>
+      <main
+        className={
+          existingBooth?.status === "APPROVED"
+            ? `${styles.mainContent} ${styles.mainContentDesk}`
+            : styles.mainContent
+        }
+      >
         {!registryAddress && (
           <div className={styles.warningPanel}>
             <AlertTriangle size={20} className={styles.warningIcon} />
@@ -661,7 +793,9 @@ export default function BoothApplication() {
                 {existingBooth.status === "APPROVED" && "Active Network Booth"}
                 {existingBooth.status === "REJECTED" && "Rejected & Refunded"}
               </span>
-              <h1 className={styles.sectionTitle} style={{ marginTop: "12px" }}>DePIN Merchant Portal</h1>
+              <h1 className={styles.sectionTitle} style={{ marginTop: "12px" }}>
+                {existingBooth.status === "APPROVED" ? "Cash-out desk" : "DePIN Merchant Portal"}
+              </h1>
               <p className={styles.sectionSubtitle}>
                 Operator Address: <code className={styles.codeText}>{walletAddress}</code>
               </p>
@@ -714,70 +848,331 @@ export default function BoothApplication() {
 
             {existingBooth.status === "APPROVED" && (
               <div className={styles.approvedDashboard}>
-                {/* Metrics Cards Grid */}
-                <div className={styles.metricsGrid}>
-                  <div className={styles.metricCard}>
-                    <span className={styles.metricLabel}>Daily Payouts Verified</span>
-                    <span className={styles.metricValue}>{stats.payouts}</span>
+                <div className={styles.deskKpiGrid}>
+                  <div className={styles.deskKpiCard}>
+                    <span className={styles.deskKpiLabel}>Awaiting pickup</span>
+                    <span className={styles.deskKpiValue}>
+                      {pendingOrders.length} {pendingOrders.length === 1 ? "order" : "orders"}
+                    </span>
+                    <span className={styles.deskKpiSub}>
+                      {usdToIdrRate
+                        ? `Have Rp ${awaitingIdrTotal.toLocaleString("en-US")} cash ready`
+                        : "On-chain escrow queue"}
+                    </span>
                   </div>
-                  <div className={styles.metricCard}>
-                    <span className={styles.metricLabel}>Total Volume Processed</span>
-                    <span className={styles.metricValue}>${stats.volume.toFixed(2)} USDC</span>
+                  <div className={styles.deskKpiCard}>
+                    <span className={styles.deskKpiLabel}>Payouts completed</span>
+                    <span className={styles.deskKpiValue}>{stats.payouts}</span>
+                    <span className={styles.deskKpiSub}>Verified on-chain</span>
                   </div>
-                  <div className={styles.metricCard}>
-                    <span className={styles.metricLabel}>Commissions Earned</span>
-                    <span className={styles.metricValue} style={{ color: "#10B981" }}>+${stats.commissions.toFixed(2)} USDC</span>
+                  <div className={styles.deskKpiCard}>
+                    <span className={styles.deskKpiLabel}>Volume processed</span>
+                    <span className={styles.deskKpiValue}>${stats.volume.toFixed(2)}</span>
+                    <span className={styles.deskKpiSub}>USDC, all time</span>
                   </div>
-                </div>
-
-                {/* Simulated payout releases */}
-                <div className={styles.consoleSection}>
-                  <h3 className={styles.consoleTitle}>Verify Customer Pickup Code</h3>
-                  <p className={styles.consoleDesc}>
-                    Verify the cross-border transaction code when a customer arrives at your retail storefront to retrieve cash.
-                  </p>
-                  <div className={styles.consoleInputGroup}>
-                    <input 
-                      type="text" 
-                      className={styles.consoleInput} 
-                      placeholder="e.g. TXN-894-Manila" 
-                      value={verificationCode}
-                      onChange={(e) => setVerificationCode(e.target.value)}
-                    />
-                    <button 
-                      type="button" 
-                      className={styles.consoleBtn}
-                      onClick={handleVerifyTransfer}
-                    >
-                      Verify Transfer
-                    </button>
+                  <div className={styles.deskKpiCard}>
+                    <span className={styles.deskKpiLabel}>Commission earned</span>
+                    <span className={styles.deskKpiValue} style={{ color: "#10B981" }}>
+                      +${stats.commissions.toFixed(2)}
+                    </span>
+                    <span className={styles.deskKpiSub}>USDC, estimated at 1%</span>
                   </div>
                 </div>
 
-                <div style={{ marginTop: "8px", borderTop: "1px solid rgba(255, 255, 255, 0.05)", paddingTop: "20px" }}>
-                  {exitRequestedAt === 0 ? (
-                    <button
-                      type="button"
-                      className={styles.cancelBtn}
-                      onClick={handleRequestExit}
-                      disabled={isSubmitting}
-                    >
-                      Request 24h Exit to Reclaim Stake
-                    </button>
-                  ) : Date.now() / 1000 < exitRequestedAt + 86400 ? (
-                    <button type="button" className={styles.cancelBtn} disabled>
-                      Exit Cooldown Active (Unlocks {new Date((exitRequestedAt + 86400) * 1000).toLocaleString()})
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className={styles.cancelBtn}
-                      onClick={handleCancel}
-                      disabled={isSubmitting}
-                    >
-                      Deactivate Booth & Reclaim Stake
-                    </button>
-                  )}
+                <div className={styles.deskMainGrid}>
+                  <div className={styles.deskCard}>
+                    <div className={styles.deskCardHeader}>
+                      <h3 className={styles.deskCardTitle}>Verify customer pickup</h3>
+                      <div className={styles.stepPills}>
+                        <span className={`${styles.stepPill} ${verificationCode.trim() ? styles.stepPillDone : styles.stepPillActive}`}>
+                          1 Code
+                        </span>
+                        <span className={`${styles.stepPill} ${matchedOrder ? styles.stepPillActive : ""}`}>
+                          2 Review
+                        </span>
+                        <span className={`${styles.stepPill} ${matchedOrder && cashCounted ? styles.stepPillDone : ""}`}>
+                          3 Claim
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <label style={{ fontSize: 13, color: "var(--text-description)" }}>
+                        Customer pickup code, shown in their RemitChain app
+                      </label>
+                      <div className={styles.codeInputRow}>
+                        <input
+                          type="text"
+                          className={styles.codeInput}
+                          placeholder="REMIT-XXXXXXXX"
+                          value={verificationCode}
+                          onChange={(e) => {
+                            setVerificationCode(e.target.value.toUpperCase());
+                            setCashCounted(false);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className={styles.secondaryActionBtn}
+                          onClick={async () => {
+                            try {
+                              const text = await navigator.clipboard.readText();
+                              if (text) {
+                                setVerificationCode(text.trim().toUpperCase());
+                                setCashCounted(false);
+                              }
+                            } catch {
+                              toast.error("Clipboard access denied. Paste manually.");
+                            }
+                          }}
+                        >
+                          Paste
+                        </button>
+                      </div>
+                    </div>
+
+                    {matchedOrder ? (
+                      <>
+                        <div className={styles.matchedReceiptBox}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#10B981", fontSize: 13, fontWeight: 600 }}>
+                            <Check size={15} />
+                            <span>Order #{matchedOrder.id} found and still pending</span>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 12, color: "var(--text-description)", marginBottom: 4 }}>
+                              Hand over in cash
+                            </div>
+                            <div className={styles.cashHeroAmount}>
+                              {formatIdrAmount(matchedOrder.amountUsdc) ?? `${matchedOrder.amountUsdc.toFixed(2)} USDC`}
+                            </div>
+                          </div>
+                          <div className={styles.receiptDivider} />
+                          <div className={styles.receiptRow}>
+                            <span>Customer sent</span>
+                            <span className={styles.receiptRowVal}>{matchedOrder.amountUsdc.toFixed(2)} USDC</span>
+                          </div>
+                          <div className={styles.receiptRow}>
+                            <span>Platform fee (0.5%)</span>
+                            <span className={styles.receiptRowVal}>-{(matchedOrder.amountUsdc * 0.005).toFixed(3)} USDC</span>
+                          </div>
+                          <div className={styles.receiptRow}>
+                            <span>You receive on-chain</span>
+                            <span className={styles.receiptRowVal} style={{ color: "#10B981" }}>
+                              {(matchedOrder.amountUsdc * 0.995).toFixed(3)} USDC
+                            </span>
+                          </div>
+                          <div className={styles.receiptRow}>
+                            <span>Your commission (1%)</span>
+                            <span className={styles.receiptRowVal}>≈ {(matchedOrder.amountUsdc * 0.01).toFixed(2)} USDC</span>
+                          </div>
+                          <div className={styles.receiptRow}>
+                            <span>Sender</span>
+                            <span className={styles.receiptRowVal}>
+                              {matchedOrder.sender.slice(0, 6)}...{matchedOrder.sender.slice(-4)}
+                            </span>
+                          </div>
+                          <div className={styles.receiptRow}>
+                            <span>Order expires</span>
+                            <span className={styles.receiptRowVal}>in {formatExpiry(matchedOrder.expiresAt)}</span>
+                          </div>
+                        </div>
+
+                        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "#E2E8F0", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={cashCounted}
+                            onChange={(e) => setCashCounted(e.target.checked)}
+                            style={{ width: 16, height: 16, accentColor: "#2563EB" }}
+                          />
+                          <span>
+                            I have counted out {formatIdrAmount(matchedOrder.amountUsdc) ?? `${matchedOrder.amountUsdc.toFixed(2)} USDC`} in cash for this customer
+                          </span>
+                        </label>
+
+                        <div style={{ display: "flex", gap: 10 }}>
+                          <button
+                            type="button"
+                            className={styles.submitBtn}
+                            style={{ flex: 1, marginTop: 0 }}
+                            disabled={!cashCounted || isSubmitting}
+                            onClick={() => executeClaimOrder(matchedOrder.id, matchedOrder.amountUsdc)}
+                          >
+                            {isSubmitting
+                              ? "Claiming..."
+                              : `Confirm and claim ${(matchedOrder.amountUsdc * 0.995).toFixed(3)} USDC`}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.secondaryActionBtn}
+                            onClick={() => {
+                              setVerificationCode("");
+                              setCashCounted(false);
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                        <div className={styles.dashboardAlert}>
+                          <p>
+                            {verificationCode.trim()
+                              ? "No pending order matched that pickup code automatically. You can still claim manually by entering the Order ID."
+                              : "Enter the customer's REMIT-XXXXXXXX pickup code above to verify the on-chain escrow order and cash payout amount."}
+                          </p>
+                        </div>
+                        <div style={{ display: "flex", gap: 10 }}>
+                          <button
+                            type="button"
+                            className={styles.consoleBtn}
+                            style={{ flex: 1 }}
+                            onClick={handleVerifyTransfer}
+                          >
+                            Claim Manually by Order ID
+                          </button>
+                          {verificationCode && (
+                            <button
+                              type="button"
+                              className={styles.secondaryActionBtn}
+                              onClick={() => setVerificationCode("")}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      Claiming is final. The escrow contract checks keccak256(code) on-chain before releasing USDC.
+                    </p>
+                  </div>
+
+                  <div className={styles.deskCard}>
+                    <div className={styles.deskCardHeader}>
+                      <h3 className={styles.deskCardTitle}>Awaiting pickup</h3>
+                      <span className={styles.stepPill}>{pendingOrders.length}</span>
+                    </div>
+
+                    {pendingOrders.length === 0 ? (
+                      <div className={styles.dashboardAlert}>
+                        <p>No pending cash-out orders assigned to your booth right now.</p>
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {pendingOrders.map((order) => {
+                          const isMatched = matchedOrder?.id === order.id;
+                          const expiresSoon = order.expiresAt - nowSec < 4 * 3600;
+                          return (
+                            <button
+                              key={order.id}
+                              type="button"
+                              className={`${styles.orderItem} ${isMatched ? styles.orderItemMatched : ""}`}
+                              onClick={() => setOrderIdInput(String(order.id))}
+                            >
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+                                <strong style={{ fontSize: 14, color: "#F8FAFC" }}>Order #{order.id}</strong>
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    color: isMatched ? "#10B981" : expiresSoon ? "#F59E0B" : "#94A3B8"
+                                  }}
+                                >
+                                  {isMatched ? "Matched" : expiresSoon ? "Expires soon" : "Pending"}
+                                </span>
+                              </div>
+                              <div className={styles.receiptRowVal} style={{ fontSize: 13 }}>
+                                {order.amountUsdc.toFixed(2)} USDC
+                                {formatIdrAmount(order.amountUsdc) ? ` · ${formatIdrAmount(order.amountUsdc)}` : ""}
+                              </div>
+                              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                Expires in {formatExpiry(order.expiresAt)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                      Orders appear here as soon as a customer locks USDC for your booth. Expired orders are refunded to the sender.
+                    </p>
+                  </div>
+                </div>
+
+                <div className={styles.deskBottomGrid}>
+                  <div className={styles.deskCard}>
+                    <div className={styles.deskCardHeader}>
+                      <h3 className={styles.deskCardTitle}>Recent payouts</h3>
+                    </div>
+                    {claimedOrders.length === 0 ? (
+                      <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                        Completed on-chain cash-outs will appear here once claimed.
+                      </p>
+                    ) : (
+                      <div>
+                        {claimedOrders.slice(0, 5).map((order) => (
+                          <div key={order.id} className={styles.payoutRow}>
+                            <div>
+                              <div style={{ fontSize: 14, fontWeight: 600, color: "#F8FAFC" }}>
+                                Order #{order.id} · {order.amountUsdc.toFixed(2)} USDC
+                              </div>
+                              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                {formatIdrAmount(order.amountUsdc)
+                                  ? `${formatIdrAmount(order.amountUsdc)} handed out`
+                                  : "Claimed on-chain"}
+                              </div>
+                            </div>
+                            <span style={{ fontSize: 12, color: "#10B981", fontFamily: "var(--font-mono)" }}>
+                              Claimed
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={styles.deskCard}>
+                    <div className={styles.deskCardHeader}>
+                      <h3 className={styles.deskCardTitle}>Booth settings</h3>
+                    </div>
+                    <div className={styles.receiptRow}>
+                      <span>Collateral stake</span>
+                      <span className={styles.receiptRowVal}>{existingBooth.collateral} USDC</span>
+                    </div>
+                    <div className={styles.receiptRow}>
+                      <span>Registry status</span>
+                      <span style={{ color: "#10B981", fontWeight: 600 }}>Approved</span>
+                    </div>
+                    {exitRequestedAt === 0 ? (
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        onClick={handleRequestExit}
+                        disabled={isSubmitting}
+                      >
+                        Request 24h exit and reclaim stake
+                      </button>
+                    ) : Date.now() / 1000 < exitRequestedAt + 86400 ? (
+                      <button type="button" className={styles.cancelBtn} disabled>
+                        Exit cooldown active (unlocks {new Date((exitRequestedAt + 86400) * 1000).toLocaleString()})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        onClick={handleCancel}
+                        disabled={isSubmitting}
+                      >
+                        Deactivate booth & reclaim stake
+                      </button>
+                    )}
+                    <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
+                      Your booth stops receiving new orders. Your stake unlocks after the 24-hour cooldown.
+                    </p>
+                  </div>
                 </div>
 
                 {/* Customer Verification Modal */}
@@ -796,8 +1191,8 @@ export default function BoothApplication() {
                     backdropFilter: "blur(8px)"
                   }}>
                     <div style={{
-                      backgroundColor: "rgba(14, 17, 32, 0.98)",
-                      border: "1px solid rgba(153, 69, 255, 0.4)",
+                      backgroundColor: "#0D131F",
+                      border: "1px solid rgba(255, 255, 255, 0.14)",
                       borderRadius: "16px",
                       padding: "24px",
                       width: "90%",
@@ -933,7 +1328,7 @@ export default function BoothApplication() {
               <div className={styles.successPanel}>
                 <Check size={20} className={styles.successIcon} />
                 <div>
-                  <h4 className={styles.successTitle}>Application Registered!</h4>
+                  <h4 className={styles.successTitle}>Application Registered</h4>
                   <p className={styles.successDesc}>
                     Your collateral stake has been locked in escrow and your booth has been registered on-chain. Admin approval will activate your node in the physical map.
                   </p>
