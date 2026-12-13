@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { THEME } from '../config/theme';
 import { walletService, WalletState } from '../services/walletService';
 
 interface WalletSetupScreenProps {
@@ -76,7 +77,7 @@ export default function WalletSetupScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F121D',
+    backgroundColor: THEME.bgCanvas,
   },
   content: {
     flex: 1,
@@ -89,29 +90,29 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 24,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
+    fontWeight: '600',
+    color: THEME.textPrimary,
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 14,
-    color: '#8F9CAE',
+    color: THEME.textSecondary,
     marginBottom: 32,
     textAlign: 'center',
   },
   statusBox: {
-    backgroundColor: '#161A2A',
-    borderRadius: 8,
+    backgroundColor: THEME.bgSurface,
+    borderRadius: 10,
     paddingVertical: 14,
     paddingHorizontal: 20,
     borderWidth: 1,
-    borderColor: '#242D45',
+    borderColor: THEME.borderSubtle,
     width: '100%',
     alignItems: 'center',
     marginBottom: 40,
   },
   statusText: {
-    color: '#3B82F6',
+    color: THEME.accentPrimaryHover,
     fontSize: 14,
     fontWeight: '500',
   },
@@ -121,7 +122,7 @@ const styles = StyleSheet.create({
   },
   infoText: {
     fontSize: 12,
-    color: '#55657E',
+    color: THEME.textMuted,
     textAlign: 'center',
     lineHeight: 18,
   },

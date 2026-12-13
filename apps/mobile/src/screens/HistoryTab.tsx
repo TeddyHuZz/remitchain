@@ -4,23 +4,37 @@ import {
   Text,
   View,
   TouchableOpacity,
-  FlatList,
+  SectionList,
   Linking,
-  Platform,
   Clipboard,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowsSplit,
-  ChartLineUp,
+  ArrowSquareOut,
+  CaretDown,
+  CaretUp,
+  Check,
+  Copy,
   Lightning,
+  Vault,
 } from 'phosphor-react-native';
 import { createPublicClient, http, parseAbiItem, formatUnits } from 'viem';
 import { polygonAmoy } from 'viem/chains';
 import { THEME } from '../config/theme';
 import { WEB3_CONFIG } from '../config/env';
+import { formatUsd } from '../services/formatUsd';
+import {
+  TX_LABELS,
+  groupByDay,
+  isOutgoing,
+  shortHex,
+  timeLabel,
+  txTimeMs,
+} from '../services/txHistory';
 
 export interface TxItem {
   id: string;
@@ -31,9 +45,8 @@ export interface TxItem {
   status: 'success' | 'pending' | 'failed';
   hash: string;
   gasSaved?: string;
+  timeMs?: number;
 }
-
-const DEFAULT_TX_HISTORY: TxItem[] = [];
 
 interface HistoryTabProps {
   customTxs: TxItem[];
@@ -41,104 +54,150 @@ interface HistoryTabProps {
   isSimulated?: boolean;
 }
 
+// shortcut: block times are fetched for the newest 30 blocks only, older on-chain rows show under "Earlier"; raise the cap or index times server-side if users need full dates.
+const MAX_BLOCK_TIME_LOOKUPS = 30;
+
+const ICON_SIZE = 18;
+
+function TxIcon({ type }: { type: TxItem['type'] }) {
+  const color = THEME.textSecondary;
+  switch (type) {
+    case 'send':
+      return <ArrowUpRight size={ICON_SIZE} color={color} />;
+    case 'split':
+      return <ArrowsSplit size={ICON_SIZE} color={color} />;
+    case 'faucet':
+      return <Lightning size={ICON_SIZE} color={color} />;
+    case 'yield_deposit':
+    case 'yield_withdraw':
+      return <Vault size={ICON_SIZE} color={color} />;
+    default:
+      return <ArrowDownLeft size={ICON_SIZE} color={color} />;
+  }
+}
+
+const counterpartyLabel = (type: TxItem['type']) => {
+  switch (type) {
+    case 'send':
+      return 'To';
+    case 'split':
+      return 'Split';
+    case 'yield_deposit':
+    case 'yield_withdraw':
+      return 'Vault';
+    default:
+      return 'From';
+  }
+};
+
 export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated }: HistoryTabProps) {
   const [onChainTxs, setOnChainTxs] = useState<TxItem[]>([]);
   const [loadingOnChain, setLoadingOnChain] = useState(false);
-
-  useEffect(() => {
-    const loadOnChainHistory = async () => {
-      if (!smartAccountAddress || isSimulated || WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000")) {
-        return;
-      }
-      setLoadingOnChain(true);
-      try {
-        if (WEB3_CONFIG.API_URL) {
-          const apiRes = await fetch(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/history?address=${smartAccountAddress}`);
-          if (apiRes.ok) {
-            const data = await apiRes.json();
-            if (data.configured && Array.isArray(data.transactions)) {
-              const fromApi: TxItem[] = data.transactions.map((row: any) => {
-                const isReceive = String(row.to_address).toLowerCase() === smartAccountAddress.toLowerCase();
-                return {
-                  id: String(row.id),
-                  type: isReceive ? 'receive' : 'send',
-                  amount: Number(row.amount_usdc ?? 0).toFixed(2),
-                  recipientOrSender: isReceive ? row.from_address : row.to_address,
-                  timestamp: row.block_number ? `Block #${row.block_number}` : 'Indexed',
-                  status: 'success',
-                  hash: row.tx_hash,
-                };
-              });
-              setOnChainTxs(fromApi);
-              return;
-            }
-          }
-        }
-
-        const publicClient = createPublicClient({
-          chain: polygonAmoy,
-          transport: http(WEB3_CONFIG.PUBLIC_RPC_URL),
-        });
-        const latestBlock = await publicClient.getBlockNumber();
-        const fromBlock = latestBlock > 50000n ? latestBlock - 50000n : 0n;
-        const transferEvent = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
-
-        const [incoming, outgoing] = await Promise.all([
-          publicClient.getLogs({
-            address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
-            event: transferEvent,
-            args: { to: smartAccountAddress as `0x${string}` },
-            fromBlock,
-            toBlock: latestBlock,
-          }),
-          publicClient.getLogs({
-            address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
-            event: transferEvent,
-            args: { from: smartAccountAddress as `0x${string}` },
-            fromBlock,
-            toBlock: latestBlock,
-          }),
-        ]);
-
-        const mapped: TxItem[] = [
-          ...incoming.map((log) => ({
-            id: `${log.transactionHash}-in-${log.logIndex}`,
-            type: 'receive' as const,
-            amount: Number(formatUnits(log.args.value ?? 0n, 6)).toFixed(2),
-            recipientOrSender: log.args.from ?? 'Unknown',
-            timestamp: `Block #${log.blockNumber?.toString() ?? ''}`,
-            status: 'success' as const,
-            hash: log.transactionHash ?? '',
-          })),
-          ...outgoing.map((log) => ({
-            id: `${log.transactionHash}-out-${log.logIndex}`,
-            type: 'send' as const,
-            amount: Number(formatUnits(log.args.value ?? 0n, 6)).toFixed(2),
-            recipientOrSender: log.args.to ?? 'Unknown',
-            timestamp: `Block #${log.blockNumber?.toString() ?? ''}`,
-            status: 'success' as const,
-            hash: log.transactionHash ?? '',
-          })),
-        ];
-        setOnChainTxs(mapped.reverse());
-      } catch (e) {
-        console.warn("Failed to fetch on-chain Transfer logs:", e);
-      } finally {
-        setLoadingOnChain(false);
-      }
-    };
-    loadOnChainHistory();
-  }, [smartAccountAddress, isSimulated]);
-
-  const knownHashes = new Set(customTxs.map((tx) => tx.hash.toLowerCase()));
-  const uniqueOnChain = onChainTxs.filter((tx) => !knownHashes.has(tx.hash.toLowerCase()));
-  const allTxs = [...customTxs, ...uniqueOnChain, ...DEFAULT_TX_HISTORY];
+  const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedHashId, setCopiedHashId] = useState<string | null>(null);
 
-  const toggleExpand = (id: string) => {
-    setExpandedId(expandedId === id ? null : id);
+  const loadOnChainHistory = async () => {
+    if (!smartAccountAddress || isSimulated || WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000")) {
+      return;
+    }
+    setLoadingOnChain(true);
+    try {
+      if (WEB3_CONFIG.API_URL) {
+        const apiRes = await fetch(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/history?address=${smartAccountAddress}`);
+        if (apiRes.ok) {
+          const data = await apiRes.json();
+          if (data.configured && Array.isArray(data.transactions)) {
+            const fromApi: TxItem[] = data.transactions.map((row: any) => {
+              const isReceive = String(row.to_address).toLowerCase() === smartAccountAddress.toLowerCase();
+              const createdMs = row.created_at ? Date.parse(String(row.created_at)) : NaN;
+              return {
+                id: String(row.id),
+                type: isReceive ? 'receive' : 'send',
+                amount: Number(row.amount_usdc ?? 0).toFixed(2),
+                recipientOrSender: isReceive ? row.from_address : row.to_address,
+                timestamp: row.block_number ? `Block #${row.block_number}` : 'Indexed',
+                status: 'success',
+                hash: row.tx_hash,
+                timeMs: Number.isFinite(createdMs) ? createdMs : undefined,
+              };
+            });
+            setOnChainTxs(fromApi);
+            return;
+          }
+        }
+      }
+
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(WEB3_CONFIG.PUBLIC_RPC_URL),
+      });
+      const latestBlock = await publicClient.getBlockNumber();
+      const fromBlock = latestBlock > 50000n ? latestBlock - 50000n : 0n;
+      const transferEvent = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
+
+      const [incoming, outgoing] = await Promise.all([
+        publicClient.getLogs({
+          address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
+          event: transferEvent,
+          args: { to: smartAccountAddress as `0x${string}` },
+          fromBlock,
+          toBlock: latestBlock,
+        }),
+        publicClient.getLogs({
+          address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
+          event: transferEvent,
+          args: { from: smartAccountAddress as `0x${string}` },
+          fromBlock,
+          toBlock: latestBlock,
+        }),
+      ]);
+
+      // Look up block times for the newest blocks so rows can be dated
+      const blockNumbers = [...new Set([...incoming, ...outgoing].map((l) => l.blockNumber).filter((b): b is bigint => b != null))]
+        .sort((a, b) => (a > b ? -1 : 1))
+        .slice(0, MAX_BLOCK_TIME_LOOKUPS);
+      const blockTimes = new Map<string, number>();
+      const blocks = await Promise.allSettled(blockNumbers.map((n) => publicClient.getBlock({ blockNumber: n })));
+      blocks.forEach((r, i) => {
+        if (r.status === 'fulfilled') blockTimes.set(blockNumbers[i].toString(), Number(r.value.timestamp) * 1000);
+      });
+
+      const toTx = (log: (typeof incoming)[number], type: 'receive' | 'send'): TxItem => ({
+        id: `${log.transactionHash}-${type === 'receive' ? 'in' : 'out'}-${log.logIndex}`,
+        type,
+        amount: Number(formatUnits(log.args.value ?? 0n, 6)).toFixed(2),
+        recipientOrSender: (type === 'receive' ? log.args.from : log.args.to) ?? 'Unknown',
+        timestamp: `Block #${log.blockNumber?.toString() ?? ''}`,
+        status: 'success',
+        hash: log.transactionHash ?? '',
+        timeMs: log.blockNumber != null ? blockTimes.get(log.blockNumber.toString()) : undefined,
+      });
+
+      setOnChainTxs([
+        ...incoming.map((log) => toTx(log, 'receive')),
+        ...outgoing.map((log) => toTx(log, 'send')),
+      ]);
+    } catch (e) {
+      console.warn("Failed to fetch on-chain Transfer logs:", e);
+    } finally {
+      setLoadingOnChain(false);
+    }
   };
+
+  useEffect(() => {
+    loadOnChainHistory();
+  }, [smartAccountAddress, isSimulated]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadOnChainHistory();
+    setRefreshing(false);
+  };
+
+  const knownHashes = new Set(customTxs.map((tx) => tx.hash.toLowerCase()));
+  const uniqueOnChain = onChainTxs.filter((tx) => !knownHashes.has(tx.hash.toLowerCase()));
+  const sections = groupByDay([...customTxs, ...uniqueOnChain], Date.now());
 
   const copyHash = (hash: string, id: string) => {
     Clipboard.setString(hash);
@@ -146,92 +205,104 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
     setTimeout(() => setCopiedHashId(null), 2000);
   };
 
-  const handleOpenExplorer = (hash: string) => {
-    Linking.openURL(`https://amoy.polygonscan.com/tx/${hash}`);
-  };
-
-  const renderTx = ({ item }: { item: TxItem }) => {
-    const isSend = item.type === 'send';
-    const isSplit = item.type === 'split';
-    const isFaucet = item.type === 'faucet';
-    const isYieldDeposit = item.type === 'yield_deposit';
-    const isYieldWithdraw = item.type === 'yield_withdraw';
+  const renderTx = ({ item, index, section }: { item: TxItem; index: number; section: { data: TxItem[] } }) => {
+    const outgoing = isOutgoing(item.type);
     const isExpanded = expandedId === item.id;
+    const isFirst = index === 0;
+    const isLast = index === section.data.length - 1;
+    const ms = txTimeMs(item);
+    const amountText = `${outgoing ? '-' : '+'}${formatUsd(item.amount)}`;
+    const copied = copiedHashId === item.id;
 
     return (
-      <View style={styles.rowContainer}>
-        {/* Main transaction summary row */}
+      <View style={[styles.rowShell, isFirst && styles.rowFirst, isLast && styles.rowLast]}>
+        {!isFirst && <View style={styles.hairline} />}
         <TouchableOpacity
           style={styles.summaryRow}
-          onPress={() => toggleExpand(item.id)}
-          activeOpacity={0.6}
+          onPress={() => setExpandedId(isExpanded ? null : item.id)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isExpanded }}
+          accessibilityLabel={`${TX_LABELS[item.type]} ${amountText}`}
         >
-          <View style={styles.leftCol}>
-            <View style={styles.iconCircle}>
-              {isYieldDeposit || isYieldWithdraw ? (
-                <ChartLineUp size={18} weight="duotone" color={THEME.accentMint} />
-              ) : isSplit ? (
-                <ArrowsSplit size={18} weight="duotone" color={THEME.accentPrimaryHover} />
-              ) : isSend ? (
-                <ArrowUpRight size={18} weight="bold" color={THEME.accentPrimaryHover} />
-              ) : isFaucet ? (
-                <Lightning size={18} weight="fill" color={THEME.accentMint} />
-              ) : (
-                <ArrowDownLeft size={18} weight="bold" color={THEME.accentMint} />
-              )}
-            </View>
-            <View>
-              <Text style={styles.titleText}>
-                {isYieldDeposit ? 'Yield Deposit' : isYieldWithdraw ? 'Yield Withdrawal' : isSplit ? 'Split Remittance' : isSend ? 'Remittance Sent' : isFaucet ? 'USDC Faucet Claim' : 'Funds Received'}
-              </Text>
-              <Text style={styles.dateText}>{item.timestamp}</Text>
-            </View>
+          <View style={styles.iconBox}>
+            <TxIcon type={item.type} />
+          </View>
+
+          <View style={styles.middleCol}>
+            <Text style={styles.titleText}>{TX_LABELS[item.type]}</Text>
+            <Text style={styles.metaText}>{ms !== undefined ? timeLabel(ms) : item.timestamp}</Text>
           </View>
 
           <View style={styles.rightCol}>
-            <Text style={[styles.amountText, (isSend || isSplit || isYieldDeposit) ? styles.amountSend : styles.amountReceive]}>
-              {(isSend || isSplit || isYieldDeposit) ? '-' : '+'}${item.amount}
+            <Text
+              style={[
+                styles.amountText,
+                !outgoing && styles.amountIn,
+                item.status === 'failed' && styles.amountFailed,
+              ]}
+            >
+              {amountText}
             </Text>
-            <Text style={styles.statusIndicator}>Success</Text>
+            {item.status === 'pending' && <Text style={styles.statusPending}>Pending</Text>}
+            {item.status === 'failed' && <Text style={styles.statusFailed}>Failed</Text>}
           </View>
+
+          {isExpanded ? (
+            <CaretUp size={16} color={THEME.textMuted} style={styles.caret} />
+          ) : (
+            <CaretDown size={16} color={THEME.textMuted} style={styles.caret} />
+          )}
         </TouchableOpacity>
 
-        {/* Collapsible details pane */}
         {isExpanded && (
-          <View style={styles.detailsPane}>
-            <View style={styles.detailsRow}>
-              <Text style={styles.detailsLabel}>
-                {isYieldDeposit ? 'Yield Vault' : isYieldWithdraw ? 'Yield Vault' : isSplit ? 'Distribution' : isSend ? 'Recipient Wallet' : 'Sender Wallet'}
-              </Text>
-              <Text style={styles.detailsValue} numberOfLines={2} ellipsizeMode="tail">
-                {item.recipientOrSender}
+          <View style={styles.details}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>{counterpartyLabel(item.type)}</Text>
+              <Text
+                style={item.recipientOrSender.startsWith('0x') ? styles.detailValueMono : styles.detailValue}
+                numberOfLines={2}
+              >
+                {shortHex(item.recipientOrSender)}
               </Text>
             </View>
 
-            <View style={styles.detailsRow}>
-              <Text style={styles.detailsLabel}>Transaction Hash</Text>
-              <View style={styles.hashActionRow}>
-                <Text style={styles.hashValue} numberOfLines={1} ellipsizeMode="middle">
-                  {item.hash}
-                </Text>
-                <TouchableOpacity onPress={() => copyHash(item.hash, item.id)} activeOpacity={0.6}>
-                  <Text style={styles.actionLink}>
-                    {copiedHashId === item.id ? 'Copied' : 'Copy'}
-                  </Text>
-                </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.detailRow}
+              onPress={() => copyHash(item.hash, item.id)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={copied ? 'Transaction hash copied' : 'Copy transaction hash'}
+            >
+              <Text style={styles.detailLabel}>Transaction</Text>
+              <View style={styles.inline}>
+                <Text style={styles.detailValueMono}>{shortHex(item.hash)}</Text>
+                {copied ? (
+                  <Check size={16} color={THEME.accentMint} style={styles.inlineIcon} />
+                ) : (
+                  <Copy size={16} color={THEME.textMuted} style={styles.inlineIcon} />
+                )}
               </View>
-            </View>
+            </TouchableOpacity>
 
-            <View style={styles.detailsFooter}>
-              {item.gasSaved && (
-                <Text style={styles.gasSavedText}>
-                  Gas Sponsored (Saved {item.gasSaved})
+            {item.gasSaved ? (
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Gas</Text>
+                <Text style={styles.detailValue} numberOfLines={1}>
+                  Sponsored, {item.gasSaved.replace(/\s*\(.*\)\s*$/, '')} saved
                 </Text>
-              )}
-              <TouchableOpacity onPress={() => handleOpenExplorer(item.hash)} activeOpacity={0.6}>
-                <Text style={styles.explorerLink}>View on Explorer ↗</Text>
-              </TouchableOpacity>
-            </View>
+              </View>
+            ) : null}
+
+            <TouchableOpacity
+              style={styles.detailRow}
+              onPress={() => Linking.openURL(`https://amoy.polygonscan.com/tx/${item.hash}`)}
+              activeOpacity={0.7}
+              accessibilityRole="link"
+            >
+              <Text style={styles.detailLink}>View on explorer</Text>
+              <ArrowSquareOut size={16} color={THEME.textSecondary} />
+            </TouchableOpacity>
           </View>
         )}
       </View>
@@ -241,20 +312,46 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
   return (
     <View style={styles.container}>
       <Text style={styles.title}>History</Text>
-      <Text style={styles.description}>
-        View all incoming and outgoing transaction feeds.
-      </Text>
+      <Text style={styles.subtitle}>Money in and out of your wallet</Text>
 
-      <FlatList
-        data={allTxs}
+      <SectionList
+        sections={sections}
         keyExtractor={(item) => item.id}
         renderItem={renderTx}
+        renderSectionHeader={({ section }) => <Text style={styles.sectionHeader}>{section.title}</Text>}
+        stickySectionHeadersEnabled={false}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={THEME.textSecondary}
+            colors={[THEME.textSecondary]}
+            progressBackgroundColor={THEME.bgElevated}
+          />
+        }
+        ListHeaderComponent={
+          loadingOnChain && !refreshing && sections.length > 0 ? (
+            <View style={styles.loadingInline}>
+              <ActivityIndicator size="small" color={THEME.textMuted} />
+              <Text style={styles.loadingText}>Loading on-chain history</Text>
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No transaction records</Text>
+            {loadingOnChain && !refreshing ? (
+              <>
+                <ActivityIndicator size="small" color={THEME.textSecondary} />
+                <Text style={styles.emptyText}>Loading history</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.emptyTitle}>No transactions yet</Text>
+                <Text style={styles.emptyText}>Transfers and vault moves will appear here</Text>
+              </>
+            )}
           </View>
         }
       />
@@ -262,156 +359,197 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
   );
 }
 
+const mono = { fontFamily: THEME.fontMono, fontVariant: ['tabular-nums' as const] };
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
   title: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
     fontSize: 22,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginBottom: 4,
+    lineHeight: 28,
   },
-  description: {
+  subtitle: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
     fontSize: 13,
-    color: '#64748B',
-    lineHeight: 18,
-    marginBottom: 16,
-    fontWeight: '500',
+    lineHeight: 20,
+    marginTop: 4,
   },
   list: {
-    paddingBottom: 20,
+    flexGrow: 1,
+    paddingBottom: 24,
   },
-  rowContainer: {
-    backgroundColor: '#0D131F',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    overflow: 'hidden',
+  sectionHeader: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginTop: 24,
+    marginBottom: 8,
+  },
+
+  // One statement card per day, built from row shells
+  rowShell: {
+    backgroundColor: THEME.bgSurface,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: THEME.borderSubtle,
+  },
+  rowFirst: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+  },
+  rowLast: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+  },
+  hairline: {
+    height: 1,
+    marginLeft: 64,
+    backgroundColor: THEME.borderSubtle,
   },
   summaryRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 14,
+    minHeight: 64,
+    paddingLeft: 16,
+    paddingRight: 12,
+    paddingVertical: 12,
   },
-  leftCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  iconCircle: {
+  iconBox: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: '#06090F',
-    borderWidth: 1,
-    borderColor: '#1E293B',
+    borderRadius: 10,
+    backgroundColor: THEME.bgElevated,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
-  iconArrow: {
-    fontSize: 14,
-    color: '#94A3B8',
-    fontWeight: '600',
+  middleCol: {
+    flex: 1,
   },
   titleText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSans,
+    fontSize: 15,
+    lineHeight: 20,
   },
-  dateText: {
-    fontSize: 11,
-    color: '#64748B',
+  metaText: {
+    ...mono,
+    color: THEME.textMuted,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 2,
   },
   rightCol: {
     alignItems: 'flex-end',
+    marginLeft: 12,
   },
   amountText: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...mono,
+    color: THEME.textPrimary,
+    fontSize: 15,
+    lineHeight: 20,
   },
-  amountSend: {
-    color: '#FFFFFF',
+  amountIn: {
+    color: THEME.accentMint,
   },
-  amountReceive: {
-    color: '#10B981',
+  amountFailed: {
+    color: THEME.textMuted,
+    textDecorationLine: 'line-through',
   },
-  statusIndicator: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '600',
+  statusPending: {
+    color: THEME.accentWarning,
+    fontFamily: THEME.fontSans,
+    fontSize: 12,
     marginTop: 2,
   },
-  separator: {
-    height: 8,
-  },
-  detailsPane: {
-    backgroundColor: '#06090F',
-    borderTopWidth: 1,
-    borderTopColor: '#1E293B',
-    padding: 12,
-  },
-  detailsRow: {
-    marginBottom: 8,
-  },
-  detailsLabel: {
-    fontSize: 9,
-    color: '#64748B',
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  detailsValue: {
+  statusFailed: {
+    color: THEME.accentDanger,
+    fontFamily: THEME.fontSans,
     fontSize: 12,
-    color: '#F1F5F9',
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    fontWeight: '600',
+    marginTop: 2,
   },
-  hashActionRow: {
+  caret: {
+    marginLeft: 8,
+  },
+
+  // Expanded details, same surface as the row
+  details: {
+    paddingLeft: 64,
+    paddingRight: 16,
+    paddingBottom: 12,
+  },
+  detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  hashValue: {
-    fontSize: 12,
-    color: '#94A3B8',
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    flex: 1,
-    marginRight: 10,
-  },
-  actionLink: {
-    fontSize: 11,
-    color: '#3B82F6',
-    fontWeight: '700',
-  },
-  detailsFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 8,
-    paddingTop: 8,
+    minHeight: 36,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(30, 41, 59, 0.5)',
+    borderTopColor: THEME.borderSubtle,
   },
-  gasSavedText: {
-    fontSize: 11,
-    color: '#10B981',
-    fontWeight: '700',
+  detailLabel: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginRight: 12,
   },
-  explorerLink: {
-    fontSize: 11,
-    color: '#3B82F6',
-    fontWeight: '700',
+  detailValue: {
+    flexShrink: 1,
+    textAlign: 'right',
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+  },
+  detailValueMono: {
+    ...mono,
+    flexShrink: 1,
+    textAlign: 'right',
+    color: THEME.textSecondary,
+    fontSize: 13,
+  },
+  detailLink: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+  },
+  inline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  inlineIcon: {
+    marginLeft: 8,
+  },
+
+  // Loading and empty states
+  loadingInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  loadingText: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 12,
+    marginLeft: 8,
   },
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 40,
+    paddingVertical: 48,
+  },
+  emptyTitle: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 15,
   },
   emptyText: {
-    color: '#64748B',
-    fontSize: 14,
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginTop: 8,
   },
 });

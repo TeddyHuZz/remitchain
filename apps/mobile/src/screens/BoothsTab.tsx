@@ -7,37 +7,46 @@ import {
   FlatList,
   TextInput,
   Clipboard,
-  Platform,
   ActivityIndicator,
+  RefreshControl,
+  Linking,
+  Platform,
 } from 'react-native';
+import { ArrowRight, Check, Copy, MagnifyingGlass, MapPin, SealCheck } from 'phosphor-react-native';
 import { createPublicClient, http, formatUnits } from 'viem';
 import { polygonAmoy } from 'viem/chains';
 import { BOOTH_REGISTRY_ABI } from '@repo/contracts-sdk';
 import { WEB3_CONFIG } from '../config/env';
+import { THEME } from '../config/theme';
+import { formatUsd } from '../services/formatUsd';
 
 export interface BoothInfo {
   id: string;
   name: string;
   location: string;
+  coordinates?: string;
   address: string;
-  liquidity: string;
-  status: 'open' | 'closed';
-  hours: string;
-  phone: string;
+  collateralUsdc: number;
+  description: string;
 }
 
 interface BoothsTabProps {
   onSelectBooth: (boothAddress: string) => void;
 }
 
+const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
 export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [booths, setBooths] = useState<BoothInfo[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const loadBooths = async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const publicClient = createPublicClient({
         chain: polygonAmoy,
@@ -59,7 +68,7 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
         }))
       });
 
-      const fetchWithTimeout = async (url: string, timeoutMs = 3000) => {
+      const fetchWithTimeout = async (url: string, timeoutMs = 6000) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
@@ -70,22 +79,56 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
       };
 
       const fetchIpfsMeta = async (ipfsHash: string) => {
-        const customGateway = WEB3_CONFIG.PINATA_GATEWAY.replace(/\/$/, "");
+        const cid = ipfsHash.replace(/^ipfs:\/\//i, '').replace(/^\/?ipfs\//i, '').trim();
+        if (!cid) return null;
+        const customGateway = WEB3_CONFIG.PINATA_GATEWAY.replace(/\/$/, '').replace(/\/ipfs$/i, '');
         const gateways = [
-          ...(customGateway ? [`${customGateway}/ipfs/${ipfsHash}`] : []),
-          `https://gateway.pinata.cloud/ipfs/${ipfsHash}`,
-          `https://ipfs.io/ipfs/${ipfsHash}`
+          ...(customGateway ? [`${customGateway}/ipfs/${cid}`] : []),
+          `https://gateway.pinata.cloud/ipfs/${cid}`,
+          `https://ipfs.io/ipfs/${cid}`,
+          `https://dweb.link/ipfs/${cid}`,
         ];
-        for (const url of gateways) {
-          try {
-            const res = await fetchWithTimeout(url, 3000);
-            if (res.ok) return await res.json();
-          } catch {
-            continue;
-          }
+        try {
+          return await Promise.any(
+            gateways.map(async (url) => {
+              const res = await fetchWithTimeout(url, 6000);
+              if (!res.ok) throw new Error('IPFS fetch failed');
+              return await res.json();
+            })
+          );
+        } catch {
+          return null;
         }
-        return null;
       };
+
+      const fetchPublicBoothMap = async (): Promise<
+        Record<string, { store_name?: string; physical_address?: string; coordinates?: string }>
+      > => {
+        if (!WEB3_CONFIG.API_URL) return {};
+        try {
+          const res = await fetchWithTimeout(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/booths`, 5000);
+          if (!res.ok) return {};
+          const data = (await res.json()) as {
+            booths?: Array<{
+              wallet_address?: string;
+              store_name?: string;
+              physical_address?: string;
+              coordinates?: string;
+            }>;
+          };
+          const map: Record<string, { store_name?: string; physical_address?: string; coordinates?: string }> = {};
+          for (const row of data.booths || []) {
+            if (row.wallet_address) {
+              map[row.wallet_address.toLowerCase()] = row;
+            }
+          }
+          return map;
+        } catch {
+          return {};
+        }
+      };
+
+      const [publicBoothMap] = await Promise.all([fetchPublicBoothMap()]);
 
       const approvedEntries = addresses
         .map((addr, idx) => ({ addr, res: boothResults[idx] }))
@@ -97,16 +140,19 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
       const settled = await Promise.allSettled(
         approvedEntries.map(async ({ addr, res }): Promise<BoothInfo> => {
           const [ipfsHash, collateralRaw] = res.result;
-          let name = `Booth ${addr.slice(0, 6)}...${addr.slice(-4)}`;
-          let location = "Location unavailable";
-          let hours = "9 AM - 6 PM";
+          const dbFallback = publicBoothMap[addr.toLowerCase()];
+          let name = dbFallback?.store_name?.trim() || `Booth ${shortAddress(addr)}`;
+          let location = dbFallback?.physical_address?.trim() || 'Location details unavailable';
+          let coordinates = dbFallback?.coordinates?.trim() || '';
+          let description = '';
 
           if (ipfsHash) {
             const meta = await fetchIpfsMeta(ipfsHash);
             if (meta) {
-              name = meta.storeName || name;
-              location = meta.address || location;
-              hours = meta.description || hours;
+              name = meta.storeName || meta.name || meta.boothName || name;
+              location = meta.address || meta.location || meta.physicalAddress || location;
+              coordinates = (typeof meta.coordinates === 'string' && meta.coordinates.trim()) || coordinates;
+              description = meta.description || '';
             }
           }
 
@@ -114,11 +160,10 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
             id: addr,
             name,
             location,
+            coordinates: coordinates || undefined,
             address: addr,
-            liquidity: Number(formatUnits(collateralRaw, 6)).toString(),
-            status: 'open' as const,
-            hours,
-            phone: ''
+            collateralUsdc: Number(formatUnits(collateralRaw, 6)),
+            description,
           };
         })
       );
@@ -129,6 +174,7 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
       setBooths(list);
     } catch (e) {
       console.error("Failed to load booths from contract in mobile app", e);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -138,10 +184,17 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
     loadBooths();
   }, []);
 
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadBooths();
+    setRefreshing(false);
+  };
+
+  const query = search.trim().toLowerCase();
   const filteredBooths = booths.filter(
     (b) =>
-      b.name.toLowerCase().includes(search.toLowerCase()) ||
-      b.location.toLowerCase().includes(search.toLowerCase())
+      b.name.toLowerCase().includes(query) ||
+      b.location.toLowerCase().includes(query)
   );
 
   const copyAddress = (address: string, id: string) => {
@@ -150,68 +203,145 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const openInMaps = async (booth: BoothInfo) => {
+    const query =
+      booth.coordinates ||
+      (booth.location && booth.location !== 'Location details unavailable' ? booth.location : '');
+    if (!query) return;
+    const encoded = encodeURIComponent(query);
+    const nativeUrl = Platform.OS === 'ios' ? `maps://?q=${encoded}` : `geo:0,0?q=${encoded}`;
+    const webUrl = `https://www.google.com/maps/search/?api=1&query=${encoded}`;
+    try {
+      const supported = await Linking.canOpenURL(nativeUrl);
+      await Linking.openURL(supported ? nativeUrl : webUrl);
+    } catch {
+      Linking.openURL(webUrl).catch(() => {});
+    }
+  };
+
   const renderBooth = ({ item }: { item: BoothInfo }) => {
-    const isOpen = item.status === 'open';
+    const copied = copiedId === item.id;
+    const hasMapTarget = Boolean(
+      item.coordinates || (item.location && item.location !== 'Location details unavailable')
+    );
 
     return (
       <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <View style={styles.titleContainer}>
-            <Text style={styles.name}>{item.name}</Text>
-            <View style={[styles.statusDot, isOpen ? styles.dotOpen : styles.dotClosed]} />
-            <Text style={styles.statusLabel}>{isOpen ? 'Open' : 'Closed'}</Text>
-          </View>
+        <View style={styles.cardHeaderRow}>
+          <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+          <TouchableOpacity
+            style={styles.addressButton}
+            onPress={() => copyAddress(item.address, item.id)}
+            activeOpacity={0.7}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            accessibilityRole="button"
+            accessibilityLabel={copied ? 'Booth address copied' : `Copy booth address ${item.address}`}
+          >
+            <Text style={styles.addressText}>{shortAddress(item.address)}</Text>
+            {copied ? (
+              <Check size={13} color={THEME.accentMint} />
+            ) : (
+              <Copy size={13} color={THEME.textMuted} />
+            )}
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.location}>{item.location}</Text>
+        {item.description ? (
+          <Text style={styles.description} numberOfLines={2}>{item.description}</Text>
+        ) : null}
+
+        <View style={styles.trustRow}>
+          <SealCheck size={16} color={THEME.textSecondary} />
+          <Text style={styles.trustText}>Approved</Text>
+          <Text style={styles.trustDivider}>·</Text>
+          <Text style={styles.stakeText}>{formatUsd(item.collateralUsdc)} staked</Text>
         </View>
 
-        <Text style={styles.location}>{item.location}</Text>
-        <Text style={styles.metadataText}>
-          Reserve: ${item.liquidity} USDC  •  {item.hours}
-        </Text>
-
-        <View style={styles.actionRow}>
+        <View style={styles.footer}>
+          {hasMapTarget && (
+            <TouchableOpacity
+              style={styles.mapButton}
+              onPress={() => openInMaps(item)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${item.name} in maps`}
+            >
+              <MapPin size={16} weight="duotone" color={THEME.textPrimary} />
+              <Text style={styles.mapButtonText}>Map</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
-            style={styles.addressPill}
-            onPress={() => copyAddress(item.address, item.id)}
-            activeOpacity={0.6}
-          >
-            <Text style={styles.addressPillText} numberOfLines={1} ellipsizeMode="middle">
-              {item.address}
-            </Text>
-            <Text style={styles.copyIcon}>
-              {copiedId === item.id ? 'Copied' : 'Copy'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.sendButton, !isOpen && styles.sendButtonDisabled]}
+            style={[styles.selectButton, { flex: 1 }]}
             onPress={() => onSelectBooth(item.address)}
-            disabled={!isOpen}
             activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`Cash out at ${item.name}`}
           >
-            <Text style={styles.sendButtonText}>Send</Text>
+            <Text style={styles.selectButtonText}>Cash out here</Text>
+            <ArrowRight size={15} weight="bold" color="#FFFFFF" />
           </TouchableOpacity>
         </View>
       </View>
     );
   };
 
+  const renderEmpty = () => {
+    if (loading && !refreshing) {
+      return (
+        <View style={styles.emptyContainer}>
+          <ActivityIndicator size="small" color={THEME.textSecondary} />
+        </View>
+      );
+    }
+    if (loadError) {
+      return (
+        <View style={styles.emptyContainer}>
+          <Text style={styles.emptyTitle}>Couldn't load booths</Text>
+          <Text style={styles.emptyText}>Check your connection and try again</Text>
+          <TouchableOpacity
+            style={[styles.selectButton, styles.retryButton]}
+            onPress={loadBooths}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.selectButtonText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.emptyContainer}>
+        <Text style={styles.emptyTitle}>{query ? 'No matching booths' : 'No approved booths yet'}</Text>
+        <Text style={styles.emptyText}>
+          {query ? 'Try a different name or area' : 'Pull down to check again'}
+        </Text>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>DePIN Booths</Text>
-      <Text style={styles.description}>
-        Select a local physical agent to send funds to for cash pickup.
-      </Text>
+      <Text style={styles.title}>Cash-out booths</Text>
+      <Text style={styles.subtitle}>Approved shops where your recipient collects cash</Text>
 
-      <View style={styles.searchContainer}>
+      <View style={styles.searchWrap}>
+        <MagnifyingGlass size={16} color={THEME.textMuted} />
         <TextInput
-          style={styles.searchBar}
-          placeholder="Search by name or location..."
-          placeholderTextColor="#64748B"
+          style={styles.searchInput}
+          placeholder="Search booths"
+          placeholderTextColor={THEME.textMuted}
           value={search}
           onChangeText={setSearch}
           autoCorrect={false}
+          accessibilityLabel="Search booths by name or address"
         />
       </View>
+
+      {booths.length > 0 && (
+        <Text style={styles.count}>
+          {filteredBooths.length} {filteredBooths.length === 1 ? 'booth' : 'booths'}
+        </Text>
+      )}
 
       <FlatList
         data={filteredBooths}
@@ -219,157 +349,207 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
         renderItem={renderBooth}
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            {loading ? (
-              <ActivityIndicator size="small" color="#2563EB" />
-            ) : (
-              <Text style={styles.emptyText}>No active booths found</Text>
-            )}
-          </View>
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={THEME.textSecondary}
+            colors={[THEME.textSecondary]}
+            progressBackgroundColor={THEME.bgElevated}
+          />
         }
+        ListEmptyComponent={renderEmpty}
       />
     </View>
   );
 }
+
+const mono = { fontFamily: THEME.fontMono, fontVariant: ['tabular-nums' as const] };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
   title: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
     fontSize: 22,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginBottom: 4,
+    lineHeight: 28,
   },
-  description: {
+  subtitle: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
     fontSize: 13,
-    color: '#64748B',
-    lineHeight: 18,
-    marginBottom: 16,
-    fontWeight: '500',
+    lineHeight: 20,
+    marginTop: 4,
   },
-  searchContainer: {
-    marginBottom: 16,
-  },
-  searchBar: {
-    backgroundColor: '#0D131F',
-    borderRadius: 10,
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     height: 44,
-    paddingHorizontal: 14,
-    fontSize: 14,
-    color: '#FFFFFF',
+    marginTop: 16,
+    paddingHorizontal: 12,
+    backgroundColor: THEME.bgSurface,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    fontWeight: '500',
+    borderColor: THEME.borderSubtle,
+  },
+  searchInput: {
+    flex: 1,
+    height: 44,
+    marginLeft: 8,
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSans,
+    fontSize: 14,
+  },
+  count: {
+    ...mono,
+    color: THEME.textMuted,
+    fontSize: 12,
+    marginTop: 16,
+    marginBottom: 8,
   },
   list: {
-    paddingBottom: 20,
+    flexGrow: 1,
+    paddingTop: 8,
+    paddingBottom: 24,
   },
+
+  // Booth card
   card: {
-    backgroundColor: '#0D131F',
-    borderRadius: 12,
-    padding: 14,
+    backgroundColor: THEME.bgSurface,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 10,
+    borderColor: THEME.borderSubtle,
+    padding: 20,
+    marginBottom: 12,
   },
-  cardHeader: {
+  cardHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    gap: 10,
   },
   name: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginLeft: 8,
-  },
-  dotOpen: {
-    backgroundColor: '#10B981',
-  },
-  dotClosed: {
-    backgroundColor: '#F43F5E',
-  },
-  statusLabel: {
-    fontSize: 11,
-    color: '#64748B',
-    marginLeft: 4,
-    fontWeight: '600',
+    flex: 1,
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 17,
+    lineHeight: 24,
   },
   location: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  description: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
     fontSize: 13,
-    color: '#94A3B8',
-    marginBottom: 6,
+    lineHeight: 20,
+    marginTop: 4,
   },
-  metadataText: {
-    fontSize: 12,
-    color: '#64748B',
-    marginBottom: 12,
-    fontWeight: '500',
-  },
-  actionRow: {
+  trustRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    marginTop: 12,
   },
-  addressPill: {
-    flex: 1,
-    backgroundColor: '#06090F',
-    borderRadius: 8,
+  trustText: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginLeft: 8,
+  },
+  trustDivider: {
+    color: THEME.textMuted,
+    fontSize: 13,
+    marginHorizontal: 8,
+  },
+  stakeText: {
+    ...mono,
+    color: THEME.textSecondary,
+    fontSize: 13,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSubtle,
+  },
+  addressButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.bgCanvas,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    height: 38,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  addressPillText: {
-    fontSize: 11,
-    color: '#94A3B8',
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    flex: 1,
-    marginRight: 6,
-  },
-  copyIcon: {
-    fontSize: 10,
-    color: '#3B82F6',
-    fontWeight: '700',
-  },
-  sendButton: {
-    backgroundColor: '#2563EB',
+    borderColor: THEME.borderSubtle,
     borderRadius: 8,
-    height: 38,
-    paddingHorizontal: 16,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    gap: 5,
+  },
+  addressText: {
+    ...mono,
+    color: THEME.textSecondary,
+    fontSize: 11,
+  },
+  mapButton: {
+    height: 42,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    gap: 5,
     justifyContent: 'center',
     alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: THEME.bgCanvas,
+    borderWidth: 1,
+    borderColor: THEME.borderSubtle,
   },
-  sendButtonDisabled: {
-    backgroundColor: 'rgba(99, 102, 241, 0.2)',
+  mapButtonText: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 13,
   },
-  sendButtonText: {
+  selectButton: {
+    height: 42,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: THEME.accentPrimary,
+    borderWidth: 1,
+    borderColor: THEME.accentPrimaryHover,
+  },
+  selectButtonText: {
     color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 14,
   },
+
+  // Empty, loading and error states
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 40,
+    paddingVertical: 48,
+  },
+  emptyTitle: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 15,
   },
   emptyText: {
-    color: '#64748B',
-    fontSize: 14,
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginTop: 4,
+  },
+  retryButton: {
+    marginTop: 16,
   },
 });

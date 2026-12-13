@@ -11,8 +11,11 @@ import {
   Linking,
   Modal,
 } from 'react-native';
+import { ArrowsClockwise, ArrowUpRight, CheckCircle } from 'phosphor-react-native';
 import { walletService, WalletState } from '../services/walletService';
 import { TxItem } from './HistoryTab';
+import { THEME } from '../config/theme';
+import { floor6, formatUsd, splitTicking } from '../services/formatUsd';
 
 interface YieldTabProps {
   wallet: WalletState;
@@ -41,9 +44,9 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
   const [lastTxType, setLastTxType] = useState<'deposit' | 'withdraw'>('deposit');
   const [lastTxAmount, setLastTxAmount] = useState('');
 
-  // Real-time ticking display
-  const [displayBalance, setDisplayBalance] = useState('0.00');
-  const [displayInterest, setDisplayInterest] = useState('0.000000');
+  // Real-time ticking display (numbers, formatted at render)
+  const [displayBalance, setDisplayBalance] = useState(0);
+  const [displayInterest, setDisplayInterest] = useState(0);
   const tickIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Fetch yield balance on mount and when address changes
@@ -51,7 +54,7 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
     fetchYieldBalance();
   }, [wallet.smartAccountAddress]);
 
-  // Real-time yield ticker — updates every second to show interest accruing
+  // Real-time yield ticker, updates every second to show interest accruing
   useEffect(() => {
     if (tickIntervalRef.current) {
       clearInterval(tickIntervalRef.current);
@@ -59,24 +62,22 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
 
     const principal = parseFloat(yieldPrincipal);
     const baseTotal = parseFloat(yieldTotal);
-    if (principal <= 0 || baseTotal <= 0) {
-      setDisplayBalance(yieldTotal);
-      setDisplayInterest(yieldInterest);
+    if (!(principal > 0) || !(baseTotal > 0)) {
+      setDisplayBalance(baseTotal || 0);
+      setDisplayInterest(parseFloat(yieldInterest) || 0);
       return;
     }
 
-    // Calculate the per-second yield increment
-    const apyDecimal = apyBps / 10000;
-    const perSecondYield = (principal * apyDecimal) / 31_536_000;
+    const perSecondYield = (principal * (apyBps / 10000)) / 31_536_000;
     let tickedBalance = baseTotal;
 
-    setDisplayBalance(tickedBalance.toFixed(6));
-    setDisplayInterest((tickedBalance - principal).toFixed(6));
+    setDisplayBalance(tickedBalance);
+    setDisplayInterest(tickedBalance - principal);
 
     tickIntervalRef.current = setInterval(() => {
       tickedBalance += perSecondYield;
-      setDisplayBalance(tickedBalance.toFixed(6));
-      setDisplayInterest((tickedBalance - principal).toFixed(6));
+      setDisplayBalance(tickedBalance);
+      setDisplayInterest(tickedBalance - principal);
     }, 1000);
 
     return () => {
@@ -101,13 +102,15 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
     }
   };
 
+  const apyPercent = (apyBps / 100).toFixed(1);
+
   const handleDeposit = async () => {
     if (!amount.trim() || parseFloat(amount) <= 0) {
       Alert.alert("Error", "Please enter a valid USDC amount.");
       return;
     }
     if (parseFloat(amount) > parseFloat(walletBalance)) {
-      Alert.alert("Insufficient Balance", `You only have $${walletBalance} USDC available.`);
+      Alert.alert("Insufficient Balance", `You only have ${formatUsd(walletBalance)} USDC available.`);
       return;
     }
 
@@ -122,7 +125,7 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
         id: Date.now().toString(),
         type: 'yield_deposit',
         amount: amount.trim(),
-        recipientOrSender: 'Yield Vault (4.5% APY)',
+        recipientOrSender: `Yield Vault (${apyPercent}% APY)`,
         timestamp: new Date().toLocaleString([], {
           month: 'short', day: 'numeric', year: 'numeric',
           hour: '2-digit', minute: '2-digit',
@@ -155,8 +158,9 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
       Alert.alert("Error", "Please enter a valid USDC amount.");
       return;
     }
-    if (parseFloat(withdrawAmount) > parseFloat(yieldTotal)) {
-      Alert.alert("Insufficient Yield Balance", `You only have $${yieldTotal} USDC in the vault.`);
+    // Check against the live vault balance, not the last fetched one
+    if (parseFloat(withdrawAmount) > displayBalance) {
+      Alert.alert("Insufficient Yield Balance", `You only have ${formatUsd(displayBalance)} USDC in the vault.`);
       return;
     }
 
@@ -198,11 +202,18 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
     }
   };
 
-  const apyPercent = (apyBps / 100).toFixed(1);
-  const principalNum = parseFloat(yieldPrincipal);
-  const dailyEarning = ((principalNum * apyBps) / (10000 * 365)).toFixed(6);
-  const monthlyEarning = ((principalNum * apyBps) / (10000 * 12)).toFixed(4);
-  const yearlyEarning = ((principalNum * apyBps) / 10000).toFixed(2);
+  const principalNum = parseFloat(yieldPrincipal) || 0;
+  const yearlyEarning = (principalNum * apyBps) / 10000;
+  const earnings = [
+    { label: 'Per day', value: yearlyEarning / 365 },
+    { label: 'Per month', value: yearlyEarning / 12 },
+    { label: 'Per year', value: yearlyEarning },
+  ];
+
+  const isTicking = principalNum > 0;
+  const balanceParts = splitTicking(displayBalance);
+  const interestParts = splitTicking(displayInterest);
+  const isDeposit = activeAction === 'deposit';
 
   return (
     <ScrollView
@@ -210,201 +221,213 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.scrollContent}
     >
-      {/* Yield Balance Card */}
-      <View style={styles.yieldCard}>
-        <View style={styles.yieldCardHeader}>
-          <Text style={styles.yieldCardTitle}>Yield Vault Balance</Text>
-          <View style={styles.apyBadge}>
-            <Text style={styles.apyBadgeText}>{apyPercent}% APY</Text>
-          </View>
+      {/* Vault balance */}
+      <View style={styles.card}>
+        <View style={styles.headerRow}>
+          <Text style={styles.cardTitle}>Vault balance</Text>
+          <Text style={styles.apyText}>{apyPercent}% APY</Text>
         </View>
 
-        <View style={styles.yieldBalanceRow}>
+        <View
+          style={styles.balanceRow}
+          accessible
+          accessibilityLabel={`Vault balance ${floor6(displayBalance)} USDC`}
+        >
           {isLoadingYield ? (
-            <ActivityIndicator size="small" color="#10B981" />
+            <ActivityIndicator size="small" color={THEME.textSecondary} />
           ) : (
-            <Text style={styles.yieldBalanceAmount}>
-              ${displayBalance}
-            </Text>
+            <>
+              <Text style={styles.balanceMain}>{balanceParts.main}</Text>
+              {isTicking && <Text style={styles.balanceTail}>{balanceParts.tail}</Text>}
+              <Text style={styles.balanceUnit}>USDC</Text>
+            </>
           )}
-          <Text style={styles.yieldBalanceCurrency}>USDC</Text>
         </View>
 
-        <View style={styles.yieldBreakdown}>
-          <View style={styles.yieldBreakdownItem}>
-            <Text style={styles.yieldBreakdownLabel}>Principal</Text>
-            <Text style={styles.yieldBreakdownValue}>${yieldPrincipal}</Text>
+        <View style={styles.ledger}>
+          <View style={styles.ledgerRow}>
+            <Text style={styles.ledgerLabel}>Principal</Text>
+            <Text style={styles.ledgerValue}>{formatUsd(yieldPrincipal)}</Text>
           </View>
-          <View style={styles.yieldBreakdownDivider} />
-          <View style={styles.yieldBreakdownItem}>
-            <Text style={styles.yieldBreakdownLabel}>Interest Earned</Text>
-            <Text style={[styles.yieldBreakdownValue, styles.interestColor]}>
-              +${displayInterest}
-            </Text>
+          <View style={styles.ledgerRow}>
+            <Text style={styles.ledgerLabel}>Interest earned</Text>
+            <View style={styles.inlineFigure}>
+              <Text style={[styles.ledgerValue, styles.positive]}>+{interestParts.main}</Text>
+              {isTicking && <Text style={styles.ledgerTail}>{interestParts.tail}</Text>}
+            </View>
           </View>
         </View>
 
-        <TouchableOpacity onPress={fetchYieldBalance} style={styles.refreshRow} activeOpacity={0.7}>
-          <Text style={styles.refreshText}>↻ Refresh from chain</Text>
+        <TouchableOpacity
+          onPress={fetchYieldBalance}
+          style={styles.refreshButton}
+          activeOpacity={0.7}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="Refresh vault balance from chain"
+        >
+          <ArrowsClockwise size={16} color={THEME.textMuted} />
+          <Text style={styles.refreshText}>Refresh from chain</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Estimated Earnings Card */}
+      {/* Estimated earnings */}
       {principalNum > 0 && (
-        <View style={styles.earningsCard}>
-          <Text style={styles.earningsTitle}>Estimated Earnings</Text>
-          <View style={styles.earningsGrid}>
-            <View style={styles.earningsItem}>
-              <Text style={styles.earningsLabel}>Daily</Text>
-              <Text style={styles.earningsValue}>+${dailyEarning}</Text>
-            </View>
-            <View style={styles.earningsItem}>
-              <Text style={styles.earningsLabel}>Monthly</Text>
-              <Text style={styles.earningsValue}>+${monthlyEarning}</Text>
-            </View>
-            <View style={styles.earningsItem}>
-              <Text style={styles.earningsLabel}>Yearly</Text>
-              <Text style={styles.earningsValue}>+${yearlyEarning}</Text>
-            </View>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Estimated earnings</Text>
+          <View style={styles.ledgerTight}>
+            {earnings.map((row) => (
+              <View key={row.label} style={styles.ledgerRow}>
+                <Text style={styles.ledgerLabel}>{row.label}</Text>
+                <Text style={[styles.ledgerValue, styles.positive]}>{formatUsd(row.value, true)}</Text>
+              </View>
+            ))}
           </View>
+          <Text style={styles.caption}>
+            At {apyPercent}% APY on {formatUsd(principalNum)} principal
+          </Text>
         </View>
       )}
 
-      {/* Deposit / Withdraw Toggle + Form */}
-      <View style={styles.actionCard}>
-        <View style={styles.toggleRow}>
-          <TouchableOpacity
-            style={[styles.toggleBtn, activeAction === 'deposit' && styles.toggleBtnActive]}
-            onPress={() => setActiveAction('deposit')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.toggleBtnText, activeAction === 'deposit' && styles.toggleBtnTextActive]}>
-              Deposit
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.toggleBtn, activeAction === 'withdraw' && styles.toggleBtnActiveWithdraw]}
-            onPress={() => setActiveAction('withdraw')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.toggleBtnText, activeAction === 'withdraw' && styles.toggleBtnTextActive]}>
-              Withdraw
-            </Text>
-          </TouchableOpacity>
+      {/* Deposit / withdraw */}
+      <View style={styles.card}>
+        <View style={styles.segment}>
+          {(['deposit', 'withdraw'] as const).map((key) => {
+            const active = activeAction === key;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.segmentItem, active && styles.segmentItemActive]}
+                onPress={() => setActiveAction(key)}
+                activeOpacity={0.7}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {key === 'deposit' ? 'Deposit' : 'Withdraw'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        {/* Available balance hint */}
-        <Text style={styles.availableText}>
-          {activeAction === 'deposit'
-            ? `Available: $${walletBalance} USDC`
-            : `In Vault: $${yieldTotal} USDC`}
-        </Text>
+        <View style={styles.fieldHeader}>
+          <Text style={styles.fieldLabel}>Amount</Text>
+          <Text style={styles.fieldMeta}>
+            {isDeposit
+              ? `Available ${formatUsd(walletBalance)}`
+              : `In vault ${formatUsd(displayBalance)}`}
+          </Text>
+        </View>
 
         {isProcessing ? (
-          <View style={styles.processingContainer}>
-            <ActivityIndicator size="small" color="#2563EB" />
+          <View style={styles.processing}>
+            <ActivityIndicator size="small" color={THEME.textSecondary} />
             <Text style={styles.processingText}>{txProgress}</Text>
           </View>
         ) : (
           <>
-            <View style={styles.amountInputContainer}>
+            <View style={styles.inputWrap}>
               <TextInput
-                style={styles.amountInput}
-                placeholder={activeAction === 'deposit' ? 'USDC Amount to Deposit' : 'USDC Amount to Withdraw'}
-                placeholderTextColor="#64748B"
+                style={styles.input}
+                placeholder="0.00"
+                placeholderTextColor={THEME.textMuted}
                 value={amount}
                 onChangeText={setAmount}
                 keyboardType="numeric"
+                accessibilityLabel={isDeposit ? 'USDC amount to deposit' : 'USDC amount to withdraw'}
               />
+              <Text style={styles.inputUnit}>USDC</Text>
               <TouchableOpacity
                 style={styles.maxButton}
-                onPress={() => {
-                  setAmount(activeAction === 'deposit' ? walletBalance : yieldTotal);
-                }}
-                activeOpacity={0.6}
+                onPress={() => setAmount(isDeposit ? walletBalance : floor6(displayBalance))}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Use maximum amount"
               >
-                <Text style={styles.maxButtonText}>MAX</Text>
+                <Text style={styles.maxText}>Max</Text>
               </TouchableOpacity>
             </View>
 
             <TouchableOpacity
-              style={[styles.actionButton, activeAction === 'withdraw' && styles.actionButtonWithdraw]}
-              onPress={activeAction === 'deposit' ? handleDeposit : handleWithdraw}
+              style={styles.primaryButton}
+              onPress={isDeposit ? handleDeposit : handleWithdraw}
               activeOpacity={0.8}
+              accessibilityRole="button"
             >
-              <Text style={styles.actionButtonText}>
-                {activeAction === 'deposit' ? 'Deposit to Yield Vault' : 'Withdraw to Wallet'}
+              <Text style={styles.primaryButtonText}>
+                {isDeposit ? 'Deposit to vault' : 'Withdraw to wallet'}
               </Text>
             </TouchableOpacity>
           </>
         )}
 
-        {/* Info note */}
-        <Text style={styles.infoNote}>
-          {activeAction === 'deposit'
-            ? 'Gasless: Approve + Deposit batched in a single sponsored transaction.'
-            : 'Gasless: Withdrawal is sponsored — zero gas fees.'}
+        <Text style={styles.caption}>
+          {isDeposit ? 'No gas fee. Approval and deposit are sent as one transaction' : 'No gas fee'}
         </Text>
       </View>
 
-      {/* How It Works Card */}
-      <View style={styles.infoCard}>
-        <Text style={styles.infoCardTitle}>How It Works</Text>
-        <View style={styles.infoStep}>
-          <Text style={styles.infoStepNum}>1</Text>
-          <Text style={styles.infoStepText}>Deposit USDC into the on-chain Yield Vault smart contract.</Text>
-        </View>
-        <View style={styles.infoStep}>
-          <Text style={styles.infoStepNum}>2</Text>
-          <Text style={styles.infoStepText}>Your balance accrues yield at {apyPercent}% APY, computed on-chain using block timestamps.</Text>
-        </View>
-        <View style={styles.infoStep}>
-          <Text style={styles.infoStepNum}>3</Text>
-          <Text style={styles.infoStepText}>Withdraw anytime — principal + earned interest returned to your wallet.</Text>
-        </View>
+      {/* How it works (quiet, no card) */}
+      <View style={styles.howSection}>
+        <Text style={styles.howTitle}>How it works</Text>
+        {[
+          'Deposit USDC into the Yield Vault smart contract on Polygon',
+          `Your balance earns ${apyPercent}% APY, calculated on-chain from block timestamps`,
+          'Withdraw anytime. Principal and interest go back to your wallet',
+        ].map((text, i) => (
+          <View key={i} style={styles.howRow}>
+            <Text style={styles.howNum}>{i + 1}</Text>
+            <Text style={styles.howText}>{text}</Text>
+          </View>
+        ))}
       </View>
 
-      {/* Success Modal */}
+      {/* Success modal */}
       <Modal
         visible={showSuccessModal}
         transparent={true}
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setShowSuccessModal(false)}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <View style={styles.successCircle}>
-              <Text style={styles.successCheck}>✓</Text>
-            </View>
+            <CheckCircle size={40} color={THEME.accentMint} weight="regular" />
             <Text style={styles.modalTitle}>
-              {lastTxType === 'deposit' ? 'Yield Deposit Successful' : 'Withdrawal Successful'}
+              {lastTxType === 'deposit' ? 'Deposit complete' : 'Withdrawal complete'}
             </Text>
-            <Text style={styles.modalAmount}>${lastTxAmount} USDC</Text>
+            <Text style={styles.modalAmount}>{formatUsd(lastTxAmount)} USDC</Text>
 
-            <View style={styles.modalDetailRow}>
-              <Text style={styles.modalLabel}>Type</Text>
-              <Text style={styles.modalValue}>
-                {lastTxType === 'deposit' ? 'Deposited to Vault' : 'Withdrawn to Wallet'}
-              </Text>
-            </View>
-            <View style={styles.modalDetailRow}>
-              <Text style={styles.modalLabel}>Gas Fee</Text>
-              <Text style={styles.modalGasSaved}> Sponsored (Free)</Text>
+            <View style={styles.modalLedger}>
+              <View style={styles.ledgerRow}>
+                <Text style={styles.ledgerLabel}>Type</Text>
+                <Text style={styles.modalValue}>
+                  {lastTxType === 'deposit' ? 'Wallet to vault' : 'Vault to wallet'}
+                </Text>
+              </View>
+              <View style={styles.ledgerRow}>
+                <Text style={styles.ledgerLabel}>Gas fee</Text>
+                <Text style={styles.modalValue}>Sponsored</Text>
+              </View>
             </View>
 
             <TouchableOpacity
-              style={styles.modalPrimaryBtn}
+              style={styles.primaryButton}
               onPress={() => Linking.openURL(`https://amoy.polygonscan.com/tx/${lastTxHash}`)}
               activeOpacity={0.8}
+              accessibilityRole="link"
             >
-              <Text style={styles.modalPrimaryBtnText}>View on Explorer ↗</Text>
+              <View style={styles.inlineFigure}>
+                <Text style={styles.primaryButtonText}>View on explorer</Text>
+                <ArrowUpRight size={16} color="#FFFFFF" style={styles.buttonIcon} />
+              </View>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.modalSecondaryBtn}
+              style={styles.secondaryButton}
               onPress={() => setShowSuccessModal(false)}
               activeOpacity={0.7}
+              accessibilityRole="button"
             >
-              <Text style={styles.modalSecondaryBtnText}>Close</Text>
+              <Text style={styles.secondaryButtonText}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -413,434 +436,323 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
   );
 }
 
+const mono = { fontFamily: THEME.fontMono, fontVariant: ['tabular-nums' as const] };
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 0,
-    paddingBottom: 24,
-    paddingTop: 10,
+    paddingTop: 8,
+    paddingBottom: 32,
   },
 
-  // ─── Yield Balance Card ────────────────────────────────────────────
-  yieldCard: {
-    backgroundColor: '#0D131F',
+  // Card shell shared by every section
+  card: {
+    backgroundColor: THEME.bgSurface,
     borderRadius: 16,
-    padding: 18,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-    marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  yieldCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  yieldCardTitle: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-  },
-  apyBadge: {
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
-  },
-  apyBadgeText: {
-    color: '#10B981',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  yieldBalanceRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
+    borderColor: THEME.borderSubtle,
+    padding: 20,
     marginBottom: 16,
   },
-  yieldBalanceAmount: {
-    color: '#FFFFFF',
-    fontSize: 32,
-    fontWeight: '600',
-    letterSpacing: -1,
-    fontVariant: ['tabular-nums'],
+  cardTitle: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
   },
-  yieldBalanceCurrency: {
-    color: '#10B981',
-    fontSize: 20,
-    fontWeight: '700',
-    marginLeft: 8,
-  },
-  yieldBreakdown: {
-    flexDirection: 'row',
-    backgroundColor: '#06090F',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 14,
-  },
-  yieldBreakdownItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  yieldBreakdownDivider: {
-    width: 1,
-    backgroundColor: '#1E293B',
-  },
-  yieldBreakdownLabel: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  yieldBreakdownValue: {
-    color: '#F1F5F9',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  interestColor: {
-    color: '#10B981',
-  },
-  refreshRow: {
+  caption: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 12,
+    lineHeight: 16,
     marginTop: 12,
-    alignItems: 'center',
-  },
-  refreshText: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '700',
+    textAlign: 'center',
   },
 
-  // ─── Estimated Earnings Card ───────────────────────────────────────
-  earningsCard: {
-    backgroundColor: '#0D131F',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  earningsTitle: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-  },
-  earningsGrid: {
+  // Vault balance
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: '#06090F',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 14,
-  },
-  earningsItem: {
-    flex: 1,
     alignItems: 'center',
   },
-  earningsLabel: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 4,
+  apyText: {
+    ...mono,
+    color: THEME.textSecondary,
+    fontSize: 13,
   },
-  earningsValue: {
-    color: '#10B981',
+  balanceRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    minHeight: 48,
+    marginTop: 8,
+  },
+  balanceMain: {
+    ...mono,
+    color: THEME.textPrimary,
+    fontSize: 36,
+    lineHeight: 44,
+  },
+  balanceTail: {
+    ...mono,
+    color: THEME.textMuted,
+    fontSize: 20,
+  },
+  balanceUnit: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
     fontSize: 14,
-    fontWeight: '700',
+    marginLeft: 8,
   },
 
-  // ─── Action Card (Deposit/Withdraw) ────────────────────────────────
-  actionCard: {
-    backgroundColor: '#0D131F',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
+  // Passbook-style rows
+  ledger: {
+    marginTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSubtle,
+    paddingTop: 4,
   },
-  toggleRow: {
+  ledgerTight: {
+    marginTop: 8,
+  },
+  ledgerRow: {
     flexDirection: 'row',
-    backgroundColor: '#06090F',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    height: 36,
+  },
+  ledgerLabel: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 14,
+  },
+  ledgerValue: {
+    ...mono,
+    color: THEME.textPrimary,
+    fontSize: 14,
+  },
+  ledgerTail: {
+    ...mono,
+    color: THEME.textMuted,
+    fontSize: 11,
+  },
+  positive: {
+    color: THEME.accentMint,
+  },
+  inlineFigure: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  refreshButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    height: 32,
+    marginTop: 8,
+  },
+  refreshText: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginLeft: 8,
+  },
+
+  // Deposit / withdraw
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: THEME.bgCanvas,
+    borderRadius: 12,
+    padding: 4,
+  },
+  segmentItem: {
+    flex: 1,
+    height: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 3,
-    marginBottom: 12,
+    borderColor: 'transparent',
   },
-  toggleBtn: {
-    flex: 1,
-    height: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 6,
+  segmentItemActive: {
+    backgroundColor: THEME.bgElevated,
+    borderColor: THEME.borderActive,
   },
-  toggleBtnActive: {
-    backgroundColor: '#2563EB',
+  segmentText: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 14,
   },
-  toggleBtnActiveWithdraw: {
-    backgroundColor: '#2563EB',
+  segmentTextActive: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
   },
-  toggleBtnText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '700',
+  fieldHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginTop: 20,
+    marginBottom: 8,
   },
-  toggleBtnTextActive: {
-    color: '#FFFFFF',
-  },
-  availableText: {
-    color: '#64748B',
-    fontSize: 11,
-    marginBottom: 10,
-    textAlign: 'center',
-    fontWeight: '600',
-  },
-  processingContainer: {
-    alignItems: 'center',
-    paddingVertical: 20,
-  },
-  processingText: {
-    color: '#94A3B8',
+  fieldLabel: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
     fontSize: 13,
-    marginTop: 10,
-    fontWeight: '500',
   },
-  amountInputContainer: {
+  fieldMeta: {
+    ...mono,
+    color: THEME.textMuted,
+    fontSize: 12,
+  },
+  inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#06090F',
-    borderRadius: 10,
+    height: 52,
+    backgroundColor: THEME.bgCanvas,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 14,
-    height: 48,
+    borderColor: THEME.borderSubtle,
+    paddingLeft: 16,
     paddingRight: 8,
   },
-  amountInput: {
+  input: {
+    ...mono,
     flex: 1,
-    height: 48,
-    paddingHorizontal: 14,
-    fontSize: 14,
-    color: '#FFFFFF',
-    fontWeight: '500',
+    height: 52,
+    color: THEME.textPrimary,
+    fontSize: 18,
+  },
+  inputUnit: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginRight: 8,
   },
   maxButton: {
-    backgroundColor: 'rgba(99, 102, 241, 0.15)',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    borderRadius: 8,
+    backgroundColor: THEME.bgElevated,
     borderWidth: 1,
-    borderColor: 'rgba(99, 102, 241, 0.25)',
+    borderColor: THEME.borderSubtle,
   },
-  maxButtonText: {
-    color: '#3B82F6',
-    fontSize: 11,
-    fontWeight: '600',
+  maxText: {
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
   },
-  actionButton: {
-    backgroundColor: '#10B981',
-    borderRadius: 10,
+  primaryButton: {
     height: 48,
+    width: '100%',
+    marginTop: 16,
+    borderRadius: 12,
+    backgroundColor: THEME.accentPrimary,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
-    marginBottom: 10,
   },
-  actionButtonWithdraw: {
-    backgroundColor: '#2563EB',
-    shadowColor: '#000',
-  },
-  actionButtonText: {
+  primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 15,
   },
-  infoNote: {
-    color: '#64748B',
-    fontSize: 11,
-    textAlign: 'center',
-    lineHeight: 16,
-    fontWeight: '500',
+  buttonIcon: {
+    marginLeft: 8,
+  },
+  processing: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 116,
+  },
+  processingText: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginTop: 12,
   },
 
-  // ─── How It Works Card ─────────────────────────────────────────────
-  infoCard: {
-    backgroundColor: '#0D131F',
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 14,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
+  // How it works, quiet section without a card
+  howSection: {
+    paddingHorizontal: 4,
+    paddingTop: 8,
   },
-  infoCardTitle: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    marginBottom: 14,
+  howTitle: {
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    marginBottom: 8,
   },
-  infoStep: {
+  howRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginBottom: 12,
+    paddingVertical: 4,
   },
-  infoStepNum: {
-    color: '#10B981',
-    fontSize: 11,
-    fontWeight: '600',
+  howNum: {
+    ...mono,
     width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginRight: 10,
-  },
-  infoStepText: {
-    color: '#94A3B8',
+    color: THEME.textMuted,
     fontSize: 12,
+    lineHeight: 20,
+  },
+  howText: {
     flex: 1,
-    lineHeight: 18,
-    fontWeight: '500',
+    color: THEME.textMuted,
+    fontFamily: THEME.fontSans,
+    fontSize: 13,
+    lineHeight: 20,
   },
 
-  // ─── Success Modal ─────────────────────────────────────────────────
+  // Success modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(7, 9, 19, 0.85)',
+    backgroundColor: 'rgba(6, 9, 15, 0.85)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
   modalCard: {
-    backgroundColor: '#0D131F',
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: THEME.bgSurface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: THEME.borderSubtle,
     padding: 24,
-    width: '100%',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  successCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  successCheck: {
-    color: '#10B981',
-    fontSize: 24,
-    fontWeight: '600',
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginBottom: 4,
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSansSemiBold,
+    fontSize: 17,
+    marginTop: 12,
   },
   modalAmount: {
+    ...mono,
+    color: THEME.textPrimary,
     fontSize: 28,
-    fontWeight: '600',
-    color: '#10B981',
-    marginBottom: 20,
+    lineHeight: 36,
+    marginTop: 4,
   },
-  modalDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  modalLedger: {
     width: '100%',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(148, 163, 184, 0.08)',
-  },
-  modalLabel: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
+    marginTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSubtle,
+    paddingTop: 4,
   },
   modalValue: {
-    color: '#F1F5F9',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  modalGasSaved: {
-    color: '#10B981',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modalPrimaryBtn: {
-    backgroundColor: '#2563EB',
-    borderRadius: 10,
-    height: 48,
-    width: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  modalPrimaryBtnText: {
-    color: '#FFFFFF',
+    color: THEME.textPrimary,
+    fontFamily: THEME.fontSans,
     fontSize: 14,
-    fontWeight: '700',
-    letterSpacing: 0.2,
   },
-  modalSecondaryBtn: {
-    height: 40,
+  secondaryButton: {
+    height: 44,
     width: '100%',
+    marginTop: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  modalSecondaryBtnText: {
-    color: '#64748B',
-    fontSize: 13,
-    fontWeight: '700',
+  secondaryButtonText: {
+    color: THEME.textSecondary,
+    fontFamily: THEME.fontSans,
+    fontSize: 14,
   },
 });
