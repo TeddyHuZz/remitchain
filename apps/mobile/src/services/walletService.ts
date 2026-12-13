@@ -15,6 +15,7 @@ import { polygonAmoy } from 'viem/chains';
 import { generatePrivateKey } from 'viem/accounts';
 import { ERC20_ABI, REMITTANCE_ESCROW_ABI, YIELD_VAULT_ABI } from '@repo/contracts-sdk';
 import { WEB3_CONFIG } from '../config/env';
+import { getUserVaultKey } from './vaultKeys';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { signerToEcdsaValidator } from '@zerodev/ecdsa-validator';
 import { createKernelAccount, createKernelAccountClient, createZeroDevPaymasterClient } from '@zerodev/sdk';
@@ -144,9 +145,7 @@ class WalletService {
   }
 
   private getUserVaultKey(username: string): string {
-    const normalized = username.trim().toLowerCase();
-    const hash = keccak256(toBytes(normalized)).slice(2, 18);
-    return `remitchain_vault_${hash}`;
+    return getUserVaultKey(username);
   }
 
   async getOrCreatePrivateKey(username?: string): Promise<Hex> {

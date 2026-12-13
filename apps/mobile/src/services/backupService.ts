@@ -3,11 +3,11 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { WEB3_CONFIG } from '../config/env';
 import { decryptBackup, encryptBackup } from './backupCrypto';
+import { getSimulatedCloudBackupKey } from './vaultKeys';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_DRIVE_API = 'https://www.googleapis.com/drive/v3/files';
 const BACKUP_FILENAME = 'remitchain_wallet_backup.json';
-const SIMULATED_CLOUD_KEY = 'REMITECHAIN_SIMULATED_CLOUD_BACKUP';
 
 export interface GoogleUserSession {
   accessToken: string;
@@ -79,7 +79,7 @@ class BackupService {
 
   async uploadBackup(session: GoogleUserSession, encryptedKey: string): Promise<boolean> {
     if (session.accessToken === 'mock-access-token-12345') {
-      await SecureStore.setItemAsync(`${SIMULATED_CLOUD_KEY}_${session.email}`, encryptedKey);
+      await SecureStore.setItemAsync(getSimulatedCloudBackupKey(session.email), encryptedKey);
       return true;
     }
 
@@ -122,7 +122,7 @@ class BackupService {
 
   async downloadBackup(session: GoogleUserSession): Promise<string | null> {
     if (session.accessToken === 'mock-access-token-12345') {
-      return await SecureStore.getItemAsync(`${SIMULATED_CLOUD_KEY}_${session.email}`);
+      return await SecureStore.getItemAsync(getSimulatedCloudBackupKey(session.email));
     }
 
     const searchUrl = `${GOOGLE_DRIVE_API}?q=name='${BACKUP_FILENAME}' and 'appDataFolder' in parents&spaces=appDataFolder&fields=files(id)`;
