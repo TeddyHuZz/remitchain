@@ -8,6 +8,13 @@ const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function isRateLimited(clientKey: string): boolean {
   const now = Date.now();
+  if (rateBuckets.size > 1000) {
+    for (const [key, bucket] of rateBuckets.entries()) {
+      if (now > bucket.resetAt) {
+        rateBuckets.delete(key);
+      }
+    }
+  }
   const entry = rateBuckets.get(clientKey);
   if (!entry || now > entry.resetAt) {
     rateBuckets.set(clientKey, { count: 1, resetAt: now + RATE_WINDOW_MS });

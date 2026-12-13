@@ -35,7 +35,9 @@ export async function POST(request: Request) {
     const expectedUsdc = (process.env.NEXT_PUBLIC_USDC_ADDRESS || "").toLowerCase();
     let indexed = 0;
 
-    for (const act of activities) {
+    const pushPromises: Array<Promise<unknown>> = [];
+
+    for (const [idx, act] of activities.entries()) {
       const tokenAddress = String(act?.rawContract?.address ?? "").toLowerCase();
       if (!expectedUsdc || tokenAddress !== expectedUsdc) continue;
 
@@ -44,7 +46,7 @@ export async function POST(request: Request) {
       const toAddress = String(act?.toAddress ?? "").toLowerCase();
       const amountUsdc = Number(act?.value ?? 0);
       const blockNumber = act?.blockNum ? parseInt(String(act.blockNum), 16) : null;
-      const logId = String(act?.log?.logIndex ?? "0");
+      const logId = String(act?.log?.logIndex ?? idx);
 
       if (!txHash || !fromAddress || !toAddress) continue;
       const id = `${txHash}:${logId}`;
@@ -61,17 +63,23 @@ export async function POST(request: Request) {
       `;
       const pushToken = tokens[0]?.expo_push_token;
       if (pushToken) {
-        await fetch("https://exp.host/--/api/v2/push/send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            to: pushToken,
-            title: "Remittance Received",
-            body: `You received $${amountUsdc.toFixed(2)} USDC on RemitChain.`,
-            data: { txHash },
-          }),
-        }).catch(() => {});
+        pushPromises.push(
+          fetch("https://exp.host/--/api/v2/push/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: pushToken,
+              title: "Remittance Received",
+              body: `You received $${amountUsdc.toFixed(2)} USDC on RemitChain.`,
+              data: { txHash },
+            }),
+          }).catch(() => {})
+        );
       }
+    }
+
+    if (pushPromises.length > 0) {
+      await Promise.allSettled(pushPromises);
     }
 
     return NextResponse.json({ indexed, configured: true });

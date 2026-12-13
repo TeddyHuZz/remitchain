@@ -1,10 +1,23 @@
 import { NextResponse } from "next/server.js";
-import { createPublicClient, http, isAddress, keccak256, toBytes } from "viem";
+import { createPublicClient, decodeEventLog, formatUnits, http, isAddress, keccak256, toBytes } from "viem";
 import { polygonAmoy } from "viem/chains";
 import { AMOY_PUBLIC_RPC } from "@repo/contracts-sdk";
 import { getDb } from "../../../lib/db.ts";
 
 const ORDER_CLAIMED_TOPIC = keccak256(toBytes("OrderClaimed(uint256,address,uint256,uint256)"));
+
+const ORDER_CLAIMED_EVENT_ABI = [
+  {
+    type: "event",
+    name: "OrderClaimed",
+    inputs: [
+      { name: "orderId", type: "uint256", indexed: true },
+      { name: "booth", type: "address", indexed: true },
+      { name: "boothPayout", type: "uint256", indexed: false },
+      { name: "platformFee", type: "uint256", indexed: false },
+    ],
+  },
+] as const;
 
 export async function GET(request: Request) {
   const db = getDb();
@@ -43,13 +56,11 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { boothAddress, orderId, amountUsdc, txHash } = body ?? {};
+    const { boothAddress, txHash } = body ?? {};
     if (
       !isAddress(boothAddress) ||
       typeof txHash !== "string" ||
-      !/^0x[a-fA-F0-9]{64}$/.test(txHash) ||
-      typeof amountUsdc !== "number" ||
-      amountUsdc <= 0
+      !/^0x[a-fA-F0-9]{64}$/.test(txHash)
     ) {
       return NextResponse.json({ error: "Invalid payout payload" }, { status: 400 });
     }
@@ -68,19 +79,44 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Transaction failed on-chain" }, { status: 400 });
     }
 
-    const hasClaimLog = receipt.logs.some(
-      (log) =>
-        log.address.toLowerCase() === escrowAddress.toLowerCase() &&
-        log.topics[0] === ORDER_CLAIMED_TOPIC
-    );
-    if (!hasClaimLog) {
-      return NextResponse.json({ error: "No OrderClaimed event found in receipt" }, { status: 403 });
+    let claimedOrderId: bigint | null = null;
+    let grossAmountWei = 0n;
+
+    for (const log of receipt.logs) {
+      if (
+        log.address.toLowerCase() !== escrowAddress.toLowerCase() ||
+        log.topics[0] !== ORDER_CLAIMED_TOPIC
+      ) {
+        continue;
+      }
+      try {
+        const decoded = decodeEventLog({
+          abi: ORDER_CLAIMED_EVENT_ABI,
+          data: log.data,
+          topics: log.topics,
+        });
+        if (decoded.args.booth.toLowerCase() === boothAddress.toLowerCase()) {
+          claimedOrderId = decoded.args.orderId;
+          grossAmountWei = decoded.args.boothPayout + decoded.args.platformFee;
+          break;
+        }
+      } catch {
+        continue;
+      }
     }
 
+    if (claimedOrderId === null || grossAmountWei <= 0n) {
+      return NextResponse.json(
+        { error: "No matching OrderClaimed event found in receipt" },
+        { status: 403 }
+      );
+    }
+
+    const amountUsdc = Number(formatUnits(grossAmountWei, 6));
     const commissionUsdc = Number((amountUsdc * 0.01).toFixed(6));
     await db`
       INSERT INTO payouts (booth_address, order_id, amount_usdc, commission_usdc, tx_hash)
-      VALUES (${boothAddress.toLowerCase()}, ${Number(orderId ?? 0)}, ${amountUsdc}, ${commissionUsdc}, ${txHash})
+      VALUES (${boothAddress.toLowerCase()}, ${Number(claimedOrderId)}, ${amountUsdc}, ${commissionUsdc}, ${txHash})
       ON CONFLICT (tx_hash) DO NOTHING
     `;
 
