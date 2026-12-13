@@ -143,12 +143,24 @@ class WalletService {
     }
   }
 
-  /**
-   * Helper: Get or create an EOA private key from SecureStore.
-   * On production, this acts as the signer key backed by biometrics or social authentication.
-   */
-  async getOrCreatePrivateKey(): Promise<Hex> {
+  private getUserVaultKey(username: string): string {
+    const normalized = username.trim().toLowerCase();
+    const hash = keccak256(toBytes(normalized)).slice(2, 18);
+    return `remitchain_vault_${hash}`;
+  }
+
+  async getOrCreatePrivateKey(username?: string): Promise<Hex> {
     const authOptions = await this.getAuthOptions('Verify your identity to unlock your secure vault key');
+    if (username) {
+      const vaultKey = this.getUserVaultKey(username);
+      let privKey = await SecureStore.getItemAsync(vaultKey, authOptions);
+      if (!privKey) {
+        privKey = generatePrivateKey();
+        await SecureStore.setItemAsync(vaultKey, privKey, authOptions);
+      }
+      await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privKey, authOptions);
+      return privKey as Hex;
+    }
     let privKey = await SecureStore.getItemAsync(EOA_PRIVATE_KEY_KEY, authOptions);
     if (!privKey) {
       privKey = generatePrivateKey();
@@ -174,6 +186,7 @@ class WalletService {
 
   async restoreWalletFromKey(username: string, privateKey: Hex): Promise<WalletState> {
     const authOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
+    await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey, authOptions);
     await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, authOptions);
     await SecureStore.setItemAsync(USERNAME_KEY, username);
     await SecureStore.setItemAsync('remitchain_auth_method', 'google');
@@ -235,6 +248,7 @@ class WalletService {
     await SecureStore.deleteItemAsync('remitchain_auth_method');
     await SecureStore.deleteItemAsync(SMART_ADDRESS_KEY);
     await SecureStore.deleteItemAsync('remitchain_custom_txs');
+    await SecureStore.deleteItemAsync('remitchain_active_cashout');
     this.activeWallet = null;
     this.cachedKernelClient = null;
     this.cachedKernelOwner = null;
@@ -273,7 +287,7 @@ class WalletService {
       }
 
       onProgress?.("Generating secure device keys...");
-      privateKey = await this.getOrCreatePrivateKey();
+      privateKey = await this.getOrCreatePrivateKey(username);
     } else {
       // Google Login via Web3Auth MPC
       onProgress?.("Initializing Web3Auth Client...");
@@ -295,6 +309,7 @@ class WalletService {
         privateKey = result.signer.privateKey as Hex;
 
         const storeAuthOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
+        await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey, storeAuthOptions);
         await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, storeAuthOptions);
       } catch (err: any) {
         throw new Error(`Google login failed: ${err?.message || err}`);
@@ -679,6 +694,99 @@ class WalletService {
     });
 
     return { txHash, gasSaved: "0.022 POL (~$0.03 USD)" };
+  }
+
+  async getActiveCashOutOrder(
+    senderAddress: string,
+    pickupCode: string
+  ): Promise<{ orderId: number; status: number; expiresAt: number } | null> {
+    if (
+      this.activeWallet?.isSimulated ||
+      WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000") ||
+      WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS === "0x0000000000000000000000000000000000000000"
+    ) {
+      return null;
+    }
+
+    const escrowAddress = WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS as Hex;
+    const targetHash = keccak256(toBytes(pickupCode.trim())).toLowerCase();
+    const publicClient = createPublicClient({
+      chain: polygonAmoy,
+      transport: http(WEB3_CONFIG.PUBLIC_RPC_URL),
+    });
+
+    const nextOrderId = await publicClient.readContract({
+      address: escrowAddress,
+      abi: REMITTANCE_ESCROW_ABI,
+      functionName: 'nextOrderId',
+    });
+
+    const total = Number(nextOrderId);
+    if (total <= 0) return null;
+
+    const start = Math.max(0, total - 50);
+    const ids = Array.from({ length: total - start }, (_, idx) => start + idx);
+    const results = await publicClient.multicall({
+      contracts: ids.map((id) => ({
+        address: escrowAddress,
+        abi: REMITTANCE_ESCROW_ABI,
+        functionName: 'orders' as const,
+        args: [BigInt(id)] as const,
+      })),
+    });
+
+    for (let i = results.length - 1; i >= 0; i--) {
+      const entry = results[i];
+      if (!entry || entry.status !== 'success') continue;
+      const [sender, , , codeHash, expiresAt, status] = entry.result;
+      if (
+        sender.toLowerCase() === senderAddress.toLowerCase() &&
+        codeHash.toLowerCase() === targetHash
+      ) {
+        return {
+          orderId: ids[i]!,
+          status: Number(status),
+          expiresAt: Number(expiresAt) * 1000,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  async refundExpiredEscrowOrder(
+    orderId: number,
+    onStatusChange?: (status: string) => void
+  ): Promise<{ txHash: string }> {
+    const isMock =
+      this.activeWallet?.isSimulated ||
+      WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000") ||
+      WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS === "0x0000000000000000000000000000000000000000";
+
+    if (isMock) {
+      onStatusChange?.("Simulating escrow refund...");
+      await new Promise((r) => setTimeout(r, 1200));
+      const mockHash = `0x${Array.from({ length: 64 }, () =>
+        Math.floor(Math.random() * 16).toString(16)
+      ).join('')}`;
+      return { txHash: mockHash };
+    }
+
+    const kernelClient = await this.getKernelClient(onStatusChange);
+    const escrowAddress = WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS as Hex;
+    const refundData = encodeFunctionData({
+      abi: REMITTANCE_ESCROW_ABI,
+      functionName: 'refundExpiredOrder',
+      args: [BigInt(orderId)],
+    });
+
+    onStatusChange?.("Refunding expired escrow order...");
+    const txHash = await kernelClient.sendTransaction({
+      to: escrowAddress,
+      data: refundData,
+    });
+
+    return { txHash };
   }
 
   async claimMockUsdcFaucet(onStatusChange?: (status: string) => void): Promise<{ txHash: string; gasSaved: string }> {
