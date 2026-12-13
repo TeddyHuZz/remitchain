@@ -570,7 +570,7 @@ export default function AdminDashboard() {
             <div>
               <h4 className={styles.warningTitle}>Smart Contract Address Missing</h4>
               <p className={styles.warningDesc}>
-                This application is running in Testnet Mode, but `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your `.env.local`. Deploy the contract first to unlock administrative reviews.
+                This application is running in Testnet Mode, but `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your `.env.local`. Deploy the contract first to enable administrative reviews.
               </p>
             </div>
           </div>
@@ -578,9 +578,9 @@ export default function AdminDashboard() {
 
         {walletAddress && !isAdminUser && registryAddress && (
           <div className={styles.warningPanel}>
-            <ShieldAlert size={20} className={styles.warningIcon} style={{ color: "#EF4444" }} />
+            <ShieldAlert size={20} className={styles.warningIcon} style={{ color: "var(--accent-danger)" }} />
             <div>
-              <h4 className={styles.warningTitle} style={{ color: "#EF4444" }}>Non-Admin Wallet Connected</h4>
+              <h4 className={styles.warningTitle} style={{ color: "var(--accent-danger)" }}>Non-Admin Wallet Connected</h4>
               <p className={styles.warningDesc}>
                 Your wallet is not an authorized BoothRegistry owner or delegated admin. Writing approval statuses will revert on-chain.
               </p>
@@ -602,7 +602,7 @@ export default function AdminDashboard() {
           <div className={styles.pendingPanel}>
             <Loader2 size={24} className={styles.spin} />
             <div>
-              <h4 className={styles.pendingTitle}>Signing Smart Contract Write...</h4>
+              <h4 className={styles.pendingTitle}>Signing Smart Contract Write…</h4>
               <p className={styles.pendingDesc}>{txPending}</p>
             </div>
           </div>
@@ -648,7 +648,7 @@ export default function AdminDashboard() {
                     borderRadius: 999,
                     background: isContractOwner ? "rgba(16, 185, 129, 0.12)" : "rgba(59, 130, 246, 0.14)",
                     border: isContractOwner ? "1px solid rgba(16, 185, 129, 0.28)" : "1px solid rgba(59, 130, 246, 0.28)",
-                    color: isContractOwner ? "#10B981" : "#60A5FA",
+                    color: isContractOwner ? "var(--accent-emerald)" : "var(--accent-info)",
                   }}
                 >
                   {isContractOwner ? "Contract owner" : "Delegated admin"}
@@ -662,14 +662,14 @@ export default function AdminDashboard() {
             <div className={styles.kpiTopGrid}>
               <div className={`${styles.kpiCard} ${pendingCount > 0 ? styles.kpiCardPending : ""}`}>
                 <span className={styles.kpiLabel}>PENDING REVIEWS</span>
-                <span className={styles.kpiValue} style={{ color: "#F59E0B" }}>{pendingCount}</span>
+                <span className={styles.kpiValue} style={{ color: "var(--accent-amber)" }}>{pendingCount}</span>
                 <span className={styles.kpiSub}>
                   {pendingCount > 0 ? "Need your decision" : "All caught up"}
                 </span>
               </div>
               <div className={styles.kpiCard}>
                 <span className={styles.kpiLabel}>ACTIVE BOOTHS</span>
-                <span className={styles.kpiValue} style={{ color: "#10B981" }}>{approvedCount}</span>
+                <span className={styles.kpiValue} style={{ color: "var(--accent-emerald)" }}>{approvedCount}</span>
                 <span className={styles.kpiSub}>Live on the map</span>
               </div>
               <div className={styles.kpiCard}>
@@ -696,7 +696,7 @@ export default function AdminDashboard() {
               </div>
               <div className={styles.kpiCard}>
                 <span className={styles.kpiLabel}>PAYOUT VOLUME</span>
-                <span className={styles.kpiValue} style={{ color: "#10B981" }}>
+                <span className={styles.kpiValue} style={{ color: "var(--accent-emerald)" }}>
                   ${(systemStats?.payoutVolumeUsdc ?? 0).toFixed(2)}
                 </span>
                 <span className={styles.kpiSub}>
@@ -828,7 +828,7 @@ export default function AdminDashboard() {
                             <span className={styles.detailLabel} style={{ display: "block" }}>
                               COLLATERAL LOCKED ON-CHAIN
                             </span>
-                            <span style={{ color: "#10B981", fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 600 }}>
+                            <span style={{ color: "var(--accent-emerald)", fontFamily: "var(--font-mono)", fontSize: 18, fontWeight: 600 }}>
                               {app.collateral.toLocaleString("en-US")} USDC
                             </span>
                           </div>
@@ -901,8 +901,8 @@ export default function AdminDashboard() {
                         padding: "10px 12px",
                         borderRadius: 8,
                         border: "1px solid var(--card-border-active)",
-                        background: "#070B14",
-                        color: "#F8FAFC",
+                        background: "var(--surface-deep)",
+                        color: "var(--foreground)",
                         fontFamily: "var(--font-mono)",
                         fontSize: 13
                       }}
@@ -913,7 +913,7 @@ export default function AdminDashboard() {
                       className={styles.loginBtn}
                       style={{ width: "100%", padding: "11px 16px" }}
                     >
-                      {adminTxPending ? "Submitting..." : "Add admin"}
+                      {adminTxPending ? "Submitting…" : "Add admin"}
                     </button>
                   </form>
                 )}
@@ -921,18 +921,18 @@ export default function AdminDashboard() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {contractOwnerAddress && (
                     <div className={styles.adminWalletRow}>
-                      <span style={{ fontFamily: "var(--font-mono)", color: "#E2E8F0" }}>
-                        {contractOwnerAddress.slice(0, 8)}...{contractOwnerAddress.slice(-6)}
+                      <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-subtle)" }}>
+                        {contractOwnerAddress.slice(0, 8)}…{contractOwnerAddress.slice(-6)}
                       </span>
-                      <span style={{ color: "#10B981", fontWeight: 600 }}>
+                      <span style={{ color: "var(--accent-emerald)", fontWeight: 600 }}>
                         {isContractOwner ? "Owner (you)" : "Owner"}
                       </span>
                     </div>
                   )}
                   {adminAddresses.map((addr) => (
                     <div key={addr} className={styles.adminWalletRow}>
-                      <span style={{ fontFamily: "var(--font-mono)", color: "#E2E8F0" }}>
-                        {addr.slice(0, 8)}...{addr.slice(-6)}
+                      <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-subtle)" }}>
+                        {addr.slice(0, 8)}…{addr.slice(-6)}
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <button
@@ -942,7 +942,7 @@ export default function AdminDashboard() {
                             toast.success("Admin address copied");
                           }}
                           style={{
-                            color: "#94A3B8",
+                            color: "var(--text-description)",
                             background: "transparent",
                             border: "none",
                             cursor: "pointer",
@@ -957,7 +957,7 @@ export default function AdminDashboard() {
                             disabled={adminTxPending}
                             onClick={() => handleRemoveAdmin(addr)}
                             style={{
-                              color: "#F87171",
+                              color: "var(--accent-danger-soft)",
                               background: "transparent",
                               border: "none",
                               cursor: "pointer",

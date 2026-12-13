@@ -113,11 +113,11 @@ export default function Home() {
         <section className={styles.hero}>
           <div className={styles.heroContent}>
             <h1 className={styles.heroTitle}>
-              Send USDC from Malaysia, <br />
+              Send USDC, <br />
               Cash Out IDR Locally
             </h1>
             <p className={styles.heroDescription}>
-              RemitChain pairs gasless smart wallets with verified retail cash-out booths across Indonesia. Check daily-locked Chainlink USD/IDR rates before you send and settle in seconds with zero gas fees.
+              Gasless smart wallets paired with verified Indonesian cash-out booths.
             </p>
 
             <div className={styles.heroCtas}>
@@ -243,7 +243,7 @@ export default function Home() {
             <div className={styles.card}>
               <h3 className={styles.cardTitle}>DePIN Booths</h3>
               <p className={styles.cardDescription}>
-                Local shops serve as physical cash-out gateways. Users scan the store's QR code to withdraw digital funds as local physical fiat currency.
+                Local shops serve as physical cash-out gateways. Users scan the store’s QR code to withdraw digital funds as local physical fiat currency.
               </p>
             </div>
             <div className={styles.card}>

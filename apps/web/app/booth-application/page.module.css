@@ -6,6 +6,28 @@
   overflow-x: hidden;
 }
 
+.container a:focus-visible,
+.container button:focus-visible,
+.container input:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: 2px;
+}
+
+.container button:active:not(:disabled),
+.container a:active {
+  transform: scale(0.98);
+}
+
+.container button:disabled,
+.container input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.container button {
+  white-space: nowrap;
+}
+
 /* Header */
 .header {
   position: sticky;

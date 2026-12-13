@@ -6,6 +6,24 @@
   overflow-x: hidden;
 }
 
+.page a:focus-visible,
+.page button:focus-visible,
+.page input:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: 2px;
+}
+
+.page button:active:not(:disabled),
+.page a:active {
+  transform: scale(0.98);
+}
+
+.page button:disabled,
+.page input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Header */
 .header {
   position: sticky;

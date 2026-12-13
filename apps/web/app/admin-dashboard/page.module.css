@@ -6,6 +6,24 @@
   overflow-x: hidden;
 }
 
+.container a:focus-visible,
+.container button:focus-visible,
+.container input:focus-visible {
+  outline: 2px solid var(--primary-hover);
+  outline-offset: 2px;
+}
+
+.container button:active:not(:disabled),
+.container a:active {
+  transform: scale(0.98);
+}
+
+.container button:disabled,
+.container input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* Header */
 .header {
   position: sticky;
@@ -242,6 +260,7 @@
 .loginBtn {
   background-color: var(--primary-indigo);
   color: #FFFFFF;
+  white-space: nowrap;
   border: none;
   border-radius: 10px;
   padding: 14px;

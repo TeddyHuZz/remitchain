@@ -761,7 +761,7 @@ export default function BoothApplication() {
             <div>
               <h4 className={styles.warningTitle}>Smart Contract Address Missing</h4>
               <p className={styles.warningDesc}>
-                This application is running in Testnet Mode, but `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your `.env.local`. Deploy the contract first to unlock on-chain submissions.
+                This application is running in Testnet Mode, but `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your `.env.local`. Deploy the contract first to enable on-chain submissions.
               </p>
             </div>
           </div>
@@ -771,7 +771,7 @@ export default function BoothApplication() {
           <section className={styles.formSection}>
             <div className={styles.loadingPanel}>
               <Loader2 size={32} className={styles.spin} />
-              <p className={styles.loadingText}>Verifying your wallet's merchant registration status on-chain...</p>
+              <p className={styles.loadingText}>Verifying your wallet’s merchant registration status on-chain…</p>
             </div>
           </section>
         ) : existingBooth ? (
@@ -786,8 +786,8 @@ export default function BoothApplication() {
                   height: 6,
                   borderRadius: "50%",
                   backgroundColor:
-                    existingBooth.status === "PENDING" ? "#F59E0B" :
-                    existingBooth.status === "APPROVED" ? "#10B981" : "#EF4444"
+                    existingBooth.status === "PENDING" ? "var(--accent-amber)" :
+                    existingBooth.status === "APPROVED" ? "var(--accent-emerald)" : "var(--accent-danger)"
                 }} />
                 {existingBooth.status === "PENDING" && "Awaiting Vetting"}
                 {existingBooth.status === "APPROVED" && "Active Network Booth"}
@@ -872,7 +872,7 @@ export default function BoothApplication() {
                   </div>
                   <div className={styles.deskKpiCard}>
                     <span className={styles.deskKpiLabel}>Commission earned</span>
-                    <span className={styles.deskKpiValue} style={{ color: "#10B981" }}>
+                    <span className={styles.deskKpiValue} style={{ color: "var(--accent-emerald)" }}>
                       +${stats.commissions.toFixed(2)}
                     </span>
                     <span className={styles.deskKpiSub}>USDC, estimated at 1%</span>
@@ -934,7 +934,7 @@ export default function BoothApplication() {
                     {matchedOrder ? (
                       <>
                         <div className={styles.matchedReceiptBox}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#10B981", fontSize: 13, fontWeight: 600 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--accent-emerald)", fontSize: 13, fontWeight: 600 }}>
                             <Check size={15} />
                             <span>Order #{matchedOrder.id} found and still pending</span>
                           </div>
@@ -957,7 +957,7 @@ export default function BoothApplication() {
                           </div>
                           <div className={styles.receiptRow}>
                             <span>You receive on-chain</span>
-                            <span className={styles.receiptRowVal} style={{ color: "#10B981" }}>
+                            <span className={styles.receiptRowVal} style={{ color: "var(--accent-emerald)" }}>
                               {(matchedOrder.amountUsdc * 0.995).toFixed(3)} USDC
                             </span>
                           </div>
@@ -977,12 +977,12 @@ export default function BoothApplication() {
                           </div>
                         </div>
 
-                        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "#E2E8F0", cursor: "pointer" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "var(--text-subtle)", cursor: "pointer" }}>
                           <input
                             type="checkbox"
                             checked={cashCounted}
                             onChange={(e) => setCashCounted(e.target.checked)}
-                            style={{ width: 16, height: 16, accentColor: "#2563EB" }}
+                            style={{ width: 16, height: 16, accentColor: "var(--primary-indigo)" }}
                           />
                           <span>
                             I have counted out {formatIdrAmount(matchedOrder.amountUsdc) ?? `${matchedOrder.amountUsdc.toFixed(2)} USDC`} in cash for this customer
@@ -1072,12 +1072,12 @@ export default function BoothApplication() {
                               onClick={() => setOrderIdInput(String(order.id))}
                             >
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                                <strong style={{ fontSize: 14, color: "#F8FAFC" }}>Order #{order.id}</strong>
+                                <strong style={{ fontSize: 14, color: "var(--foreground)" }}>Order #{order.id}</strong>
                                 <span
                                   style={{
                                     fontSize: 12,
                                     fontWeight: 600,
-                                    color: isMatched ? "#10B981" : expiresSoon ? "#F59E0B" : "#94A3B8"
+                                    color: isMatched ? "var(--accent-emerald)" : expiresSoon ? "var(--accent-amber)" : "var(--text-description)"
                                   }}
                                 >
                                   {isMatched ? "Matched" : expiresSoon ? "Expires soon" : "Pending"}
@@ -1116,7 +1116,7 @@ export default function BoothApplication() {
                         {claimedOrders.slice(0, 5).map((order) => (
                           <div key={order.id} className={styles.payoutRow}>
                             <div>
-                              <div style={{ fontSize: 14, fontWeight: 600, color: "#F8FAFC" }}>
+                              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--foreground)" }}>
                                 Order #{order.id} · {order.amountUsdc.toFixed(2)} USDC
                               </div>
                               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
@@ -1125,7 +1125,7 @@ export default function BoothApplication() {
                                   : "Claimed on-chain"}
                               </div>
                             </div>
-                            <span style={{ fontSize: 12, color: "#10B981", fontFamily: "var(--font-mono)" }}>
+                            <span style={{ fontSize: 12, color: "var(--accent-emerald)", fontFamily: "var(--font-mono)" }}>
                               Claimed
                             </span>
                           </div>
@@ -1144,7 +1144,7 @@ export default function BoothApplication() {
                     </div>
                     <div className={styles.receiptRow}>
                       <span>Registry status</span>
-                      <span style={{ color: "#10B981", fontWeight: 600 }}>Approved</span>
+                      <span style={{ color: "var(--accent-emerald)", fontWeight: 600 }}>Approved</span>
                     </div>
                     {exitRequestedAt === 0 ? (
                       <button
@@ -1157,7 +1157,7 @@ export default function BoothApplication() {
                       </button>
                     ) : Date.now() / 1000 < exitRequestedAt + 86400 ? (
                       <button type="button" className={styles.cancelBtn} disabled>
-                        Exit cooldown active (unlocks {new Date((exitRequestedAt + 86400) * 1000).toLocaleString()})
+                        Exit cooldown active (available {new Date((exitRequestedAt + 86400) * 1000).toLocaleString()})
                       </button>
                     ) : (
                       <button
@@ -1170,7 +1170,7 @@ export default function BoothApplication() {
                       </button>
                     )}
                     <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                      Your booth stops receiving new orders. Your stake unlocks after the 24-hour cooldown.
+                      Your booth stops receiving new orders. Your stake is released after the 24-hour cooldown.
                     </p>
                   </div>
                 </div>
@@ -1187,27 +1187,25 @@ export default function BoothApplication() {
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    zIndex: 9999,
-                    backdropFilter: "blur(8px)"
+                    zIndex: 9999
                   }}>
                     <div style={{
-                      backgroundColor: "#0D131F",
-                      border: "1px solid rgba(255, 255, 255, 0.14)",
+                      backgroundColor: "var(--card-bg)",
+                      border: "1px solid var(--card-border-active)",
                       borderRadius: "16px",
                       padding: "24px",
                       width: "90%",
                       maxWidth: "400px",
-                      boxShadow: "0 20px 40px rgba(0,0,0,0.8), 0 0 20px rgba(153, 69, 255, 0.2)",
-                      color: "#FFFFFF",
+                      color: "var(--foreground)",
                       display: "flex",
                       flexDirection: "column",
                       gap: "16px"
                     }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <h3 style={{ fontSize: "18px", fontWeight: 800 }}>Confirm Remittance Release</h3>
+                        <h3 style={{ fontSize: "18px", fontWeight: 600 }}>Confirm Remittance Release</h3>
                         <button 
                           onClick={() => setShowVerifyModal(false)}
-                          style={{ background: "transparent", border: "none", color: "#94A3B8", cursor: "pointer" }}
+                          style={{ background: "transparent", border: "none", color: "var(--text-description)", cursor: "pointer" }}
                         >
                           <X size={18} />
                         </button>
@@ -1215,12 +1213,12 @@ export default function BoothApplication() {
 
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px" }}>
                         <div>
-                          <span style={{ color: "#94A3B8", display: "block", fontSize: "10px", textTransform: "uppercase" }}>Transaction Pickup Code</span>
-                          <strong className="tabular-nums" style={{ fontSize: "14px", color: "#3B82F6" }}>{verificationCode}</strong>
+                          <span style={{ color: "var(--text-description)", display: "block", fontSize: "11px" }}>Transaction pickup code</span>
+                          <strong className="tabular-nums" style={{ fontSize: "14px", color: "var(--primary-hover)" }}>{verificationCode}</strong>
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <label htmlFor="modalOrderId" style={{ color: "#94A3B8", fontSize: "10px", textTransform: "uppercase" }}>Escrow Order ID</label>
+                          <label htmlFor="modalOrderId" style={{ color: "var(--text-description)", fontSize: "11px" }}>Escrow order ID</label>
                           <input
                             id="modalOrderId"
                             type="number"
@@ -1228,10 +1226,10 @@ export default function BoothApplication() {
                             onChange={(e) => setOrderIdInput(e.target.value)}
                             style={{
                               backgroundColor: "rgba(255, 255, 255, 0.05)",
-                              border: "1px solid rgba(255, 255, 255, 0.1)",
+                              border: "1px solid var(--card-border)",
                               borderRadius: "8px",
                               padding: "10px",
-                              color: "#FFFFFF",
+                              color: "var(--foreground)",
                               fontSize: "14px",
                               outline: "none"
                             }}
@@ -1240,7 +1238,7 @@ export default function BoothApplication() {
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <label htmlFor="modalPayoutAmount" style={{ color: "#94A3B8", fontSize: "10px", textTransform: "uppercase" }}>Payout Amount (USDC)</label>
+                          <label htmlFor="modalPayoutAmount" style={{ color: "var(--text-description)", fontSize: "11px" }}>Payout amount (USDC)</label>
                           <input 
                             id="modalPayoutAmount"
                             type="number" 
@@ -1248,10 +1246,10 @@ export default function BoothApplication() {
                             onChange={(e) => setPayoutAmountInput(e.target.value)}
                             style={{
                               backgroundColor: "rgba(255, 255, 255, 0.05)",
-                              border: "1px solid rgba(255, 255, 255, 0.1)",
+                              border: "1px solid var(--card-border)",
                               borderRadius: "8px",
                               padding: "10px",
-                              color: "#FFFFFF",
+                              color: "var(--foreground)",
                               fontSize: "14px",
                               outline: "none"
                             }}
@@ -1259,9 +1257,9 @@ export default function BoothApplication() {
                           />
                         </div>
 
-                        <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "12px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                          <span style={{ color: "#94A3B8", fontSize: "10px", textTransform: "uppercase" }}>Calculated Commissions (1% Fee)</span>
-                          <strong style={{ fontSize: "15px", color: "#10B981" }}>
+                        <div style={{ borderTop: "1px solid var(--card-border)", paddingTop: "12px", display: "flex", flexDirection: "column", gap: "4px" }}>
+                          <span style={{ color: "var(--text-description)", fontSize: "11px" }}>Calculated commission (1% fee)</span>
+                          <strong style={{ fontSize: "15px", color: "var(--accent-emerald)" }}>
                             +${(parseFloat(payoutAmountInput || "0") * 0.01).toFixed(2)} USDC
                           </strong>
                         </div>
@@ -1272,8 +1270,8 @@ export default function BoothApplication() {
                           onClick={() => setShowVerifyModal(false)}
                           style={{
                             backgroundColor: "rgba(255, 255, 255, 0.05)",
-                            color: "#FFFFFF",
-                            border: "1px solid rgba(255, 255, 255, 0.1)",
+                            color: "var(--foreground)",
+                            border: "1px solid var(--card-border)",
                             borderRadius: "8px",
                             padding: "10px",
                             fontWeight: 600,
@@ -1285,8 +1283,8 @@ export default function BoothApplication() {
                         <button 
                           onClick={confirmVerifyTransfer}
                           style={{
-                            backgroundColor: "#2563EB",
-                            color: "#FFFFFF",
+                            backgroundColor: "var(--primary-indigo)",
+                            color: "var(--foreground)",
                             border: "none",
                             borderRadius: "8px",
                             padding: "10px",
@@ -1310,7 +1308,7 @@ export default function BoothApplication() {
                 </div>
                 <div className={styles.infoRow}>
                   <span>Escrow Refund Status:</span>
-                  <strong style={{ color: "#EF4444" }}>COLLATERAL REFUNDED</strong>
+                  <strong style={{ color: "var(--accent-danger)" }}>Collateral refunded</strong>
                 </div>
               </div>
             )}
@@ -1372,9 +1370,9 @@ export default function BoothApplication() {
                 }}
               >
                 <div style={{ fontSize: 13 }}>
-                  <span style={{ color: "#94A3B8" }}>Testnet MockUSDC: </span>
+                  <span style={{ color: "var(--text-description)" }}>Testnet MockUSDC: </span>
                   <strong style={{ fontFamily: "var(--font-mono)" }}>
-                    {usdcBalance !== null ? `${usdcBalance} USDC` : "Loading..."}
+                    {usdcBalance !== null ? `${usdcBalance} USDC` : "Loading…"}
                   </strong>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -1384,9 +1382,9 @@ export default function BoothApplication() {
                     style={{
                       padding: "6px 12px",
                       borderRadius: 8,
-                      border: "1px solid rgba(255,255,255,0.14)",
+                      border: "1px solid var(--card-border-active)",
                       background: "transparent",
-                      color: "#E2E8F0",
+                      color: "var(--text-subtle)",
                       fontSize: 12,
                       fontWeight: 500,
                       cursor: "pointer",
@@ -1401,15 +1399,15 @@ export default function BoothApplication() {
                     style={{
                       padding: "6px 12px",
                       borderRadius: 8,
-                      border: "1px solid rgba(16, 185, 129, 0.35)",
-                      background: "rgba(16, 185, 129, 0.12)",
-                      color: "#10B981",
+                      border: "1px solid var(--accent-emerald-border)",
+                      background: "var(--accent-emerald-bg)",
+                      color: "var(--accent-emerald)",
                       fontSize: 12,
                       fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
-                    {isClaimingFaucet ? "Claiming..." : "Claim Test USDC"}
+                    {isClaimingFaucet ? "Claiming…" : "Claim Test USDC"}
                   </button>
                 </div>
               </div>
@@ -1507,7 +1505,7 @@ export default function BoothApplication() {
                       style={{
                         background: "transparent",
                         border: "none",
-                        color: "#3B82F6",
+                        color: "var(--primary-hover)",
                         fontSize: 12,
                         fontWeight: 500,
                         cursor: "pointer",
