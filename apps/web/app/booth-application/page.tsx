@@ -13,7 +13,7 @@ import {
   Wallet,
   SpinnerGap as Loader2,
   Warning as AlertTriangle,
-  X
+  X,
 } from "@phosphor-icons/react";
 import {
   createWalletClient,
@@ -55,7 +55,10 @@ export default function BoothApplication() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [coordinates, setCoordinates] = useState("");
-  const [suggestedCoords, setSuggestedCoords] = useState<{ coords: string; label: string } | null>(null);
+  const [suggestedCoords, setSuggestedCoords] = useState<{
+    coords: string;
+    label: string;
+  } | null>(null);
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [collateral, setCollateral] = useState("");
   const [description, setDescription] = useState("");
@@ -90,8 +93,10 @@ export default function BoothApplication() {
 
   const registryAddress = process.env.NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS;
   const escrowAddress = process.env.NEXT_PUBLIC_REMITTANCE_ESCROW_ADDRESS;
-  const usdcAddress = process.env.NEXT_PUBLIC_USDC_ADDRESS || CIRCLE_AMOY_USDC_ADDRESS;
-  const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "https://rpc-amoy.polygon.technology/";
+  const usdcAddress =
+    process.env.NEXT_PUBLIC_USDC_ADDRESS || CIRCLE_AMOY_USDC_ADDRESS;
+  const rpcUrl =
+    process.env.NEXT_PUBLIC_RPC_URL || "https://rpc-amoy.polygon.technology/";
   const isMockUsdc =
     usdcAddress.toLowerCase() !== CIRCLE_AMOY_USDC_ADDRESS.toLowerCase() &&
     process.env.NEXT_PUBLIC_ENABLE_TESTNET_FAUCET !== "false";
@@ -141,14 +146,15 @@ export default function BoothApplication() {
     try {
       const publicClient = createPublicClient({
         chain: polygonAmoy,
-        transport: http(rpcUrl)
+        transport: http(rpcUrl),
       });
-      const [ipfsHash, collateralRaw, statusNum, submittedAtRaw] = await publicClient.readContract({
-        address: registryAddress as `0x${string}`,
-        abi: BOOTH_REGISTRY_ABI,
-        functionName: "booths",
-        args: [walletAddress as `0x${string}`]
-      });
+      const [ipfsHash, collateralRaw, statusNum, submittedAtRaw] =
+        await publicClient.readContract({
+          address: registryAddress as `0x${string}`,
+          abi: BOOTH_REGISTRY_ABI,
+          functionName: "booths",
+          args: [walletAddress as `0x${string}`],
+        });
 
       const submittedAt = Number(submittedAtRaw);
       if (submittedAt > 0) {
@@ -158,25 +164,27 @@ export default function BoothApplication() {
           ipfsHash,
           collateral: Number(formatUnits(collateralRaw, 6)),
           status: boothStatus,
-          submittedAt: submittedAt * 1000
+          submittedAt: submittedAt * 1000,
         });
         const exitTs = await publicClient.readContract({
           address: registryAddress as `0x${string}`,
           abi: BOOTH_REGISTRY_ABI,
           functionName: "exitRequestedAt",
-          args: [walletAddress as `0x${string}`]
+          args: [walletAddress as `0x${string}`],
         });
         setExitRequestedAt(Number(exitTs));
 
         if (boothStatus === "APPROVED") {
-          const payoutsRes = await fetch(`/api/payouts?booth=${walletAddress}`).catch(() => null);
+          const payoutsRes = await fetch(
+            `/api/payouts?booth=${walletAddress}`,
+          ).catch(() => null);
           if (payoutsRes?.ok) {
             const data = await payoutsRes.json();
             if (data.configured) {
               setStats({
                 payouts: Number(data.payouts ?? 0),
                 volume: Number(data.volume ?? 0),
-                commissions: Number(data.commissions ?? 0)
+                commissions: Number(data.commissions ?? 0),
               });
             }
           }
@@ -195,33 +203,44 @@ export default function BoothApplication() {
               const nextOrderId = await publicClient.readContract({
                 address: escrowAddress as `0x${string}`,
                 abi: REMITTANCE_ESCROW_ABI,
-                functionName: "nextOrderId"
+                functionName: "nextOrderId",
               });
               const total = Number(nextOrderId) - 1;
               if (total > 0) {
                 const startId = Math.max(1, total - 49);
-                const ids = Array.from({ length: total - startId + 1 }, (_, i) => startId + i);
+                const ids = Array.from(
+                  { length: total - startId + 1 },
+                  (_, i) => startId + i,
+                );
                 const orderResults = await publicClient.multicall({
                   contracts: ids.map((id) => ({
                     address: escrowAddress as `0x${string}`,
                     abi: REMITTANCE_ESCROW_ABI,
                     functionName: "orders" as const,
-                    args: [BigInt(id)] as const
-                  }))
+                    args: [BigInt(id)] as const,
+                  })),
                 });
                 const mine = ids
                   .map((id, idx) => {
                     const entry = orderResults[idx];
                     if (!entry || entry.status !== "success") return null;
-                    const [sender, booth, amount, pickupCodeHash, expiresAt, orderStatus] = entry.result;
-                    if (booth.toLowerCase() !== walletAddress.toLowerCase()) return null;
+                    const [
+                      sender,
+                      booth,
+                      amount,
+                      pickupCodeHash,
+                      expiresAt,
+                      orderStatus,
+                    ] = entry.result;
+                    if (booth.toLowerCase() !== walletAddress.toLowerCase())
+                      return null;
                     return {
                       id,
                       sender,
                       amountUsdc: Number(formatUnits(amount, 6)),
                       pickupCodeHash,
                       expiresAt: Number(expiresAt),
-                      status: Number(orderStatus)
+                      status: Number(orderStatus),
                     };
                   })
                   .filter((o): o is NonNullable<typeof o> => o !== null)
@@ -300,12 +319,17 @@ export default function BoothApplication() {
           },
         },
       });
-    } catch {
-    }
+    } catch {}
   }, [provider, isMockUsdc, usdcAddress]);
 
   useEffect(() => {
-    if (!walletAddress || !provider || !isMockUsdc || typeof window === "undefined") return;
+    if (
+      !walletAddress ||
+      !provider ||
+      !isMockUsdc ||
+      typeof window === "undefined"
+    )
+      return;
     const key = `remitchain_watched_${walletAddress.toLowerCase()}_${usdcAddress.toLowerCase()}`;
     if (sessionStorage.getItem(key) === "1") return;
     sessionStorage.setItem(key, "1");
@@ -363,31 +387,40 @@ export default function BoothApplication() {
       toast.success("Claimed 1,000 MockUSDC");
       await loadUsdcBalance();
     } catch (e: any) {
-      setFormError(e?.shortMessage || e?.message || "Failed to claim MockUSDC.");
+      setFormError(
+        e?.shortMessage || e?.message || "Failed to claim MockUSDC.",
+      );
     } finally {
       setIsClaimingFaucet(false);
     }
   };
 
-  const lookupCoordinatesFromAddress = useCallback(async (queryText: string, signal?: AbortSignal) => {
-    const trimmed = queryText.trim();
-    if (trimmed.length < 6) return null;
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(trimmed)}`,
-      { signal, headers: { Accept: "application/json" } }
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as Array<{ lat?: string; lon?: string; display_name?: string }>;
-    const first = data[0];
-    if (!first?.lat || !first?.lon) return null;
-    const latNum = Number(first.lat);
-    const lonNum = Number(first.lon);
-    if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return null;
-    return {
-      coords: `${latNum.toFixed(4)}, ${lonNum.toFixed(4)}`,
-      label: first.display_name || trimmed,
-    };
-  }, []);
+  const lookupCoordinatesFromAddress = useCallback(
+    async (queryText: string, signal?: AbortSignal) => {
+      const trimmed = queryText.trim();
+      if (trimmed.length < 6) return null;
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(trimmed)}`,
+        { signal, headers: { Accept: "application/json" } },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as Array<{
+        lat?: string;
+        lon?: string;
+        display_name?: string;
+      }>;
+      const first = data[0];
+      if (!first?.lat || !first?.lon) return null;
+      const latNum = Number(first.lat);
+      const lonNum = Number(first.lon);
+      if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return null;
+      return {
+        coords: `${latNum.toFixed(4)}, ${lonNum.toFixed(4)}`,
+        label: first.display_name || trimmed,
+      };
+    },
+    [],
+  );
 
   useEffect(() => {
     const trimmed = address.trim();
@@ -399,7 +432,10 @@ export default function BoothApplication() {
     const timer = setTimeout(async () => {
       setIsGeocoding(true);
       try {
-        const match = await lookupCoordinatesFromAddress(trimmed, controller.signal);
+        const match = await lookupCoordinatesFromAddress(
+          trimmed,
+          controller.signal,
+        );
         if (!controller.signal.aborted) {
           setSuggestedCoords(match);
           if (match && !coordinates.trim()) {
@@ -448,12 +484,16 @@ export default function BoothApplication() {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoordinates(`${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
+        setCoordinates(
+          `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`,
+        );
         toast.success("Coordinates filled from your device location");
       },
       () => {
-        toast.error("Location permission denied. Enter latitude, longitude manually.");
-      }
+        toast.error(
+          "Location permission denied. Enter latitude, longitude manually.",
+        );
+      },
     );
   };
 
@@ -473,15 +513,33 @@ export default function BoothApplication() {
       return;
     }
     if (!registryAddress) {
-      setFormError("BoothRegistry smart contract address is not configured. Please check your .env.local file.");
+      setFormError(
+        "BoothRegistry smart contract address is not configured. Please check your .env.local file.",
+      );
       return;
     }
-    const coordParts = coordinates.split(",").map((part) => parseFloat(part.trim()));
-    if (coordParts.length !== 2 || !Number.isFinite(coordParts[0]) || !Number.isFinite(coordParts[1])) {
-      setFormError("Please enter valid coordinates in 'latitude, longitude' format (e.g. -6.2088, 106.8456).");
+    const coordParts = coordinates
+      .split(",")
+      .map((part) => parseFloat(part.trim()));
+    if (
+      coordParts.length !== 2 ||
+      !Number.isFinite(coordParts[0]) ||
+      !Number.isFinite(coordParts[1])
+    ) {
+      setFormError(
+        "Please enter valid coordinates in 'latitude, longitude' format (e.g. -6.2088, 106.8456).",
+      );
       return;
     }
-    if (!storeName || !ownerName || !email || !address || !coordinates || !collateral) return;
+    if (
+      !storeName ||
+      !ownerName ||
+      !email ||
+      !address ||
+      !coordinates ||
+      !collateral
+    )
+      return;
 
     setIsSubmitting(true);
     setFormError(null);
@@ -491,18 +549,18 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom(provider)
+        transport: custom(provider),
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
-        transport: http(rpcUrl)
+        transport: http(rpcUrl),
       });
 
       setTxStep("Signing metadata upload authorization...");
       const timestamp = Date.now();
       const pinSignature = await walletClient.signMessage({
         account: walletAddress as `0x${string}`,
-        message: `RemitChain Booth Pin:${walletAddress.toLowerCase()}:${timestamp}`
+        message: `RemitChain Booth Pin:${walletAddress.toLowerCase()}:${timestamp}`,
       });
 
       setTxStep("Uploading metadata details to IPFS...");
@@ -517,14 +575,16 @@ export default function BoothApplication() {
             storeName,
             address,
             coordinates,
-            description
-          }
-        })
+            description,
+          },
+        }),
       });
 
       if (!ipfsResponse.ok) {
         const errorData = await ipfsResponse.json();
-        throw new Error(errorData.error || "Failed to upload store details to IPFS.");
+        throw new Error(
+          errorData.error || "Failed to upload store details to IPFS.",
+        );
       }
 
       const { ipfsHash } = await ipfsResponse.json();
@@ -543,9 +603,9 @@ export default function BoothApplication() {
             email,
             address,
             coordinates,
-            ipfsHash
-          }
-        })
+            ipfsHash,
+          },
+        }),
       }).catch(() => {});
 
       const collateralAmount = parseUnits(collateral, 6);
@@ -558,9 +618,9 @@ export default function BoothApplication() {
         functionName: "approve",
         args: [registryAddress as `0x${string}`, collateralAmount],
         account: walletAddress as `0x${string}`,
-        ...gasOverrides
+        ...gasOverrides,
       });
-      
+
       setTxStep("Confirming USDC allowance transaction on-chain...");
       await publicClient.waitForTransactionReceipt({ hash: approveTxHash });
 
@@ -571,7 +631,7 @@ export default function BoothApplication() {
         functionName: "applyForBooth",
         args: [ipfsHash, collateralAmount],
         account: walletAddress as `0x${string}`,
-        ...gasOverrides
+        ...gasOverrides,
       });
 
       setTxStep("Confirming booth registration on-chain...");
@@ -606,11 +666,11 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom(provider)
+        transport: custom(provider),
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
-        transport: http(rpcUrl)
+        transport: http(rpcUrl),
       });
       const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
@@ -619,11 +679,13 @@ export default function BoothApplication() {
         functionName: "requestExit",
         args: [],
         account: walletAddress as `0x${string}`,
-        ...gasOverrides
+        ...gasOverrides,
       });
       await publicClient.waitForTransactionReceipt({ hash: txHash });
       await checkExistingBooth();
-      toast.success("Exit requested. You can reclaim your stake after the 24h cooldown.");
+      toast.success(
+        "Exit requested. You can reclaim your stake after the 24h cooldown.",
+      );
     } catch (err: any) {
       setFormError(err.message || "Failed to request exit.");
     } finally {
@@ -641,13 +703,13 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom(provider)
+        transport: custom(provider),
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
-        transport: http(rpcUrl)
+        transport: http(rpcUrl),
       });
-      
+
       const gasOverrides = await getAmoyGasOverrides(publicClient);
       const txHash = await walletClient.writeContract({
         address: registryAddress as `0x${string}`,
@@ -655,14 +717,16 @@ export default function BoothApplication() {
         functionName: "cancelApplication",
         args: [],
         account: walletAddress as `0x${string}`,
-        ...gasOverrides
+        ...gasOverrides,
       });
 
       setTxStep("Confirming collateral withdrawal on-chain...");
       await publicClient.waitForTransactionReceipt({ hash: txHash });
-      
+
       setExistingBooth(null);
-      toast.success("Application cancelled. Collateral stake returned to your wallet.");
+      toast.success(
+        "Application cancelled. Collateral stake returned to your wallet.",
+      );
     } catch (err: any) {
       setFormError(err.message || "Failed to cancel application.");
     } finally {
@@ -693,10 +757,16 @@ export default function BoothApplication() {
   };
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const pendingOrders = boothOrders.filter((o) => o.status === 0 && o.expiresAt > nowSec);
+  const pendingOrders = boothOrders.filter(
+    (o) => o.status === 0 && o.expiresAt > nowSec,
+  );
   const claimedOrders = boothOrders.filter((o) => o.status === 1);
   const awaitingIdrTotal = usdToIdrRate
-    ? pendingOrders.reduce((sum, o) => sum + computeIdrEstimate(o.amountUsdc, usdToIdrRate, true).netIdr, 0)
+    ? pendingOrders.reduce(
+        (sum, o) =>
+          sum + computeIdrEstimate(o.amountUsdc, usdToIdrRate, true).netIdr,
+        0,
+      )
     : 0;
 
   let codeHash: string | null = null;
@@ -708,10 +778,15 @@ export default function BoothApplication() {
     }
   }
   const matchedOrder = codeHash
-    ? pendingOrders.find((o) => o.pickupCodeHash.toLowerCase() === codeHash!.toLowerCase()) ?? null
+    ? (pendingOrders.find(
+        (o) => o.pickupCodeHash.toLowerCase() === codeHash!.toLowerCase(),
+      ) ?? null)
     : null;
 
-  const executeClaimOrder = async (targetOrderId: number, targetAmountUsdc: number) => {
+  const executeClaimOrder = async (
+    targetOrderId: number,
+    targetAmountUsdc: number,
+  ) => {
     if (!walletAddress || !escrowAddress || !verificationCode.trim()) {
       toast.error("Connect your booth wallet and enter a pickup code.");
       return;
@@ -724,11 +799,11 @@ export default function BoothApplication() {
       await ensureCorrectChain();
       const walletClient = createWalletClient({
         chain: polygonAmoy,
-        transport: custom(provider)
+        transport: custom(provider),
       });
       const publicClient = createPublicClient({
         chain: polygonAmoy,
-        transport: http(rpcUrl)
+        transport: http(rpcUrl),
       });
 
       const gasOverrides = await getAmoyGasOverrides(publicClient);
@@ -738,7 +813,7 @@ export default function BoothApplication() {
         functionName: "claimOrder",
         args: [BigInt(targetOrderId), verificationCode.trim()],
         account: walletAddress as `0x${string}`,
-        ...gasOverrides
+        ...gasOverrides,
       });
 
       await publicClient.waitForTransactionReceipt({ hash: txHash });
@@ -750,14 +825,14 @@ export default function BoothApplication() {
           boothAddress: walletAddress,
           orderId: targetOrderId,
           amountUsdc: targetAmountUsdc,
-          txHash
-        })
+          txHash,
+        }),
       }).catch(() => {});
 
       const newStats = {
         payouts: stats.payouts + 1,
         volume: stats.volume + targetAmountUsdc,
-        commissions: stats.commissions + targetAmountUsdc * 0.01
+        commissions: stats.commissions + targetAmountUsdc * 0.01,
       };
       setStats(newStats);
       const key = `remitchain_merchant_stats_${walletAddress.toLowerCase()}`;
@@ -768,10 +843,16 @@ export default function BoothApplication() {
       setVerificationCode("");
       setOrderIdInput("");
       setCashCounted(false);
-      toast.success(`Order #${targetOrderId} claimed on-chain (${claimedCode})`);
+      toast.success(
+        `Order #${targetOrderId} claimed on-chain (${claimedCode})`,
+      );
       await checkExistingBooth();
     } catch (err: any) {
-      setFormError(err?.shortMessage || err?.message || "Failed to claim escrow order on-chain.");
+      setFormError(
+        err?.shortMessage ||
+          err?.message ||
+          "Failed to claim escrow order on-chain.",
+      );
     } finally {
       setIsSubmitting(false);
       setTxStep("");
@@ -803,7 +884,11 @@ export default function BoothApplication() {
             <span>Back to Home</span>
           </Link>
           <div className={styles.logo}>
-            <img src="/logo.png" alt="RemitChain Logo" className={styles.logoImage} />
+            <img
+              src="/logo.png"
+              alt="RemitChain Logo"
+              className={styles.logoImage}
+            />
             <span>RemitChain Booths</span>
           </div>
           <div>
@@ -833,9 +918,14 @@ export default function BoothApplication() {
           <div className={styles.warningPanel}>
             <AlertTriangle size={20} className={styles.warningIcon} />
             <div>
-              <h4 className={styles.warningTitle}>Smart Contract Address Missing</h4>
+              <h4 className={styles.warningTitle}>
+                Smart Contract Address Missing
+              </h4>
               <p className={styles.warningDesc}>
-                This application is running in Testnet Mode, but `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your `.env.local`. Deploy the contract first to enable on-chain submissions.
+                This application is running in Testnet Mode, but
+                `NEXT_PUBLIC_BOOTH_REGISTRY_ADDRESS` is not configured in your
+                `.env.local`. Deploy the contract first to enable on-chain
+                submissions.
               </p>
             </div>
           </div>
@@ -845,33 +935,49 @@ export default function BoothApplication() {
           <section className={styles.formSection}>
             <div className={styles.loadingPanel}>
               <Loader2 size={32} className={styles.spin} />
-              <p className={styles.loadingText}>Verifying your wallet’s merchant registration status on-chain…</p>
+              <p className={styles.loadingText}>
+                Verifying your wallet’s merchant registration status on-chain…
+              </p>
             </div>
           </section>
         ) : existingBooth ? (
           <section className={styles.formSection}>
             <div className={styles.portalHeader}>
-              <span className={`${styles.portalStatusBadge} ${
-                existingBooth.status === "PENDING" ? styles.badgePending :
-                existingBooth.status === "APPROVED" ? styles.badgeApproved : styles.badgeRejected
-              }`} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <span style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  backgroundColor:
-                    existingBooth.status === "PENDING" ? "var(--accent-amber)" :
-                    existingBooth.status === "APPROVED" ? "var(--accent-emerald)" : "var(--accent-danger)"
-                }} />
+              <span
+                className={`${styles.portalStatusBadge} ${
+                  existingBooth.status === "PENDING"
+                    ? styles.badgePending
+                    : existingBooth.status === "APPROVED"
+                      ? styles.badgeApproved
+                      : styles.badgeRejected
+                }`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 8 }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    backgroundColor:
+                      existingBooth.status === "PENDING"
+                        ? "var(--accent-amber)"
+                        : existingBooth.status === "APPROVED"
+                          ? "var(--accent-emerald)"
+                          : "var(--accent-danger)",
+                  }}
+                />
                 {existingBooth.status === "PENDING" && "Awaiting Vetting"}
                 {existingBooth.status === "APPROVED" && "Active Network Booth"}
                 {existingBooth.status === "REJECTED" && "Rejected & Refunded"}
               </span>
               <h1 className={styles.sectionTitle} style={{ marginTop: "12px" }}>
-                {existingBooth.status === "APPROVED" ? "Cash-out desk" : "DePIN Merchant Portal"}
+                {existingBooth.status === "APPROVED"
+                  ? "Cash-out desk"
+                  : "DePIN Merchant Portal"}
               </h1>
               <p className={styles.sectionSubtitle}>
-                Operator Address: <code className={styles.codeText}>{walletAddress}</code>
+                Operator Address:{" "}
+                <code className={styles.codeText}>{walletAddress}</code>
               </p>
             </div>
 
@@ -889,7 +995,9 @@ export default function BoothApplication() {
               <div className={styles.pendingPanel}>
                 <Loader2 size={24} className={styles.spin} />
                 <div>
-                  <h4 className={styles.pendingTitle}>Processing Withdrawal...</h4>
+                  <h4 className={styles.pendingTitle}>
+                    Processing Withdrawal...
+                  </h4>
                   <p className={styles.pendingDesc}>{txStep}</p>
                 </div>
               </div>
@@ -899,19 +1007,27 @@ export default function BoothApplication() {
               <div className={styles.pendingDashboard}>
                 <div className={styles.infoRow}>
                   <span>Staked Collateral Escrow:</span>
-                  <strong className={styles.infoVal}>{existingBooth.collateral} USDC</strong>
+                  <strong className={styles.infoVal}>
+                    {existingBooth.collateral} USDC
+                  </strong>
                 </div>
                 <div className={styles.infoRow}>
                   <span>Submission Date:</span>
-                  <strong className={styles.infoVal}>{new Date(existingBooth.submittedAt).toLocaleDateString()}</strong>
+                  <strong className={styles.infoVal}>
+                    {new Date(existingBooth.submittedAt).toLocaleDateString()}
+                  </strong>
                 </div>
                 <div className={styles.dashboardAlert}>
-                  <p>Your physical storefront registration has been recorded on the Polygon Amoy blockchain. Our compliance team is verifying your coordinates and store liquidity reserves.</p>
+                  <p>
+                    Your physical storefront registration has been recorded on
+                    the Polygon Amoy blockchain. Our compliance team is
+                    verifying your coordinates and store liquidity reserves.
+                  </p>
                 </div>
-                
-                <button 
-                  type="button" 
-                  className={styles.cancelBtn} 
+
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
                   onClick={handleCancel}
                   disabled={isSubmitting}
                 >
@@ -926,7 +1042,8 @@ export default function BoothApplication() {
                   <div className={styles.deskKpiCard}>
                     <span className={styles.deskKpiLabel}>Awaiting pickup</span>
                     <span className={styles.deskKpiValue}>
-                      {pendingOrders.length} {pendingOrders.length === 1 ? "order" : "orders"}
+                      {pendingOrders.length}{" "}
+                      {pendingOrders.length === 1 ? "order" : "orders"}
                     </span>
                     <span className={styles.deskKpiSub}>
                       {usdToIdrRate
@@ -935,43 +1052,75 @@ export default function BoothApplication() {
                     </span>
                   </div>
                   <div className={styles.deskKpiCard}>
-                    <span className={styles.deskKpiLabel}>Payouts completed</span>
+                    <span className={styles.deskKpiLabel}>
+                      Payouts completed
+                    </span>
                     <span className={styles.deskKpiValue}>{stats.payouts}</span>
                     <span className={styles.deskKpiSub}>Verified on-chain</span>
                   </div>
                   <div className={styles.deskKpiCard}>
-                    <span className={styles.deskKpiLabel}>Volume processed</span>
-                    <span className={styles.deskKpiValue}>${stats.volume.toFixed(2)}</span>
+                    <span className={styles.deskKpiLabel}>
+                      Volume processed
+                    </span>
+                    <span className={styles.deskKpiValue}>
+                      ${stats.volume.toFixed(2)}
+                    </span>
                     <span className={styles.deskKpiSub}>USDC, all time</span>
                   </div>
                   <div className={styles.deskKpiCard}>
-                    <span className={styles.deskKpiLabel}>Commission earned</span>
-                    <span className={styles.deskKpiValue} style={{ color: "var(--accent-emerald)" }}>
+                    <span className={styles.deskKpiLabel}>
+                      Commission earned
+                    </span>
+                    <span
+                      className={styles.deskKpiValue}
+                      style={{ color: "var(--accent-emerald)" }}
+                    >
                       +${stats.commissions.toFixed(2)}
                     </span>
-                    <span className={styles.deskKpiSub}>USDC, estimated at 1%</span>
+                    <span className={styles.deskKpiSub}>
+                      USDC, estimated at 1%
+                    </span>
                   </div>
                 </div>
 
                 <div className={styles.deskMainGrid}>
                   <div className={styles.deskCard}>
                     <div className={styles.deskCardHeader}>
-                      <h3 className={styles.deskCardTitle}>Verify customer pickup</h3>
+                      <h3 className={styles.deskCardTitle}>
+                        Verify customer pickup
+                      </h3>
                       <div className={styles.stepPills}>
-                        <span className={`${styles.stepPill} ${verificationCode.trim() ? styles.stepPillDone : styles.stepPillActive}`}>
+                        <span
+                          className={`${styles.stepPill} ${verificationCode.trim() ? styles.stepPillDone : styles.stepPillActive}`}
+                        >
                           1 Code
                         </span>
-                        <span className={`${styles.stepPill} ${matchedOrder ? styles.stepPillActive : ""}`}>
+                        <span
+                          className={`${styles.stepPill} ${matchedOrder ? styles.stepPillActive : ""}`}
+                        >
                           2 Review
                         </span>
-                        <span className={`${styles.stepPill} ${matchedOrder && cashCounted ? styles.stepPillDone : ""}`}>
+                        <span
+                          className={`${styles.stepPill} ${matchedOrder && cashCounted ? styles.stepPillDone : ""}`}
+                        >
                           3 Claim
                         </span>
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      <label style={{ fontSize: 13, color: "var(--text-description)" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      <label
+                        style={{
+                          fontSize: 13,
+                          color: "var(--text-description)",
+                        }}
+                      >
                         Customer pickup code, shown in their RemitChain app
                       </label>
                       <div className={styles.codeInputRow}>
@@ -996,7 +1145,9 @@ export default function BoothApplication() {
                                 setCashCounted(false);
                               }
                             } catch {
-                              toast.error("Clipboard access denied. Paste manually.");
+                              toast.error(
+                                "Clipboard access denied. Paste manually.",
+                              );
                             }
                           }}
                         >
@@ -1008,58 +1159,107 @@ export default function BoothApplication() {
                     {matchedOrder ? (
                       <>
                         <div className={styles.matchedReceiptBox}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--accent-emerald)", fontSize: 13, fontWeight: 600 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              color: "var(--accent-emerald)",
+                              fontSize: 13,
+                              fontWeight: 600,
+                            }}
+                          >
                             <Check size={15} />
-                            <span>Order #{matchedOrder.id} found and still pending</span>
+                            <span>
+                              Order #{matchedOrder.id} found and still pending
+                            </span>
                           </div>
                           <div>
-                            <div style={{ fontSize: 12, color: "var(--text-description)", marginBottom: 4 }}>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                color: "var(--text-description)",
+                                marginBottom: 4,
+                              }}
+                            >
                               Hand over in cash
                             </div>
                             <div className={styles.cashHeroAmount}>
-                              {formatIdrAmount(matchedOrder.amountUsdc) ?? `${matchedOrder.amountUsdc.toFixed(2)} USDC`}
+                              {formatIdrAmount(matchedOrder.amountUsdc) ??
+                                `${matchedOrder.amountUsdc.toFixed(2)} USDC`}
                             </div>
                           </div>
                           <div className={styles.receiptDivider} />
                           <div className={styles.receiptRow}>
                             <span>Customer sent</span>
-                            <span className={styles.receiptRowVal}>{matchedOrder.amountUsdc.toFixed(2)} USDC</span>
+                            <span className={styles.receiptRowVal}>
+                              {matchedOrder.amountUsdc.toFixed(2)} USDC
+                            </span>
                           </div>
                           <div className={styles.receiptRow}>
                             <span>Platform fee (0.5%)</span>
-                            <span className={styles.receiptRowVal}>-{(matchedOrder.amountUsdc * 0.005).toFixed(3)} USDC</span>
+                            <span className={styles.receiptRowVal}>
+                              -{(matchedOrder.amountUsdc * 0.005).toFixed(3)}{" "}
+                              USDC
+                            </span>
                           </div>
                           <div className={styles.receiptRow}>
                             <span>You receive on-chain</span>
-                            <span className={styles.receiptRowVal} style={{ color: "var(--accent-emerald)" }}>
-                              {(matchedOrder.amountUsdc * 0.995).toFixed(3)} USDC
+                            <span
+                              className={styles.receiptRowVal}
+                              style={{ color: "var(--accent-emerald)" }}
+                            >
+                              {(matchedOrder.amountUsdc * 0.995).toFixed(3)}{" "}
+                              USDC
                             </span>
                           </div>
                           <div className={styles.receiptRow}>
                             <span>Your commission (1%)</span>
-                            <span className={styles.receiptRowVal}>≈ {(matchedOrder.amountUsdc * 0.01).toFixed(2)} USDC</span>
+                            <span className={styles.receiptRowVal}>
+                              ≈ {(matchedOrder.amountUsdc * 0.01).toFixed(2)}{" "}
+                              USDC
+                            </span>
                           </div>
                           <div className={styles.receiptRow}>
                             <span>Sender</span>
                             <span className={styles.receiptRowVal}>
-                              {matchedOrder.sender.slice(0, 6)}...{matchedOrder.sender.slice(-4)}
+                              {matchedOrder.sender.slice(0, 6)}...
+                              {matchedOrder.sender.slice(-4)}
                             </span>
                           </div>
                           <div className={styles.receiptRow}>
                             <span>Order expires</span>
-                            <span className={styles.receiptRowVal}>in {formatExpiry(matchedOrder.expiresAt)}</span>
+                            <span className={styles.receiptRowVal}>
+                              in {formatExpiry(matchedOrder.expiresAt)}
+                            </span>
                           </div>
                         </div>
 
-                        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: "var(--text-subtle)", cursor: "pointer" }}>
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 10,
+                            fontSize: 13,
+                            color: "var(--text-subtle)",
+                            cursor: "pointer",
+                          }}
+                        >
                           <input
                             type="checkbox"
                             checked={cashCounted}
                             onChange={(e) => setCashCounted(e.target.checked)}
-                            style={{ width: 16, height: 16, accentColor: "var(--primary-indigo)" }}
+                            style={{
+                              width: 16,
+                              height: 16,
+                              accentColor: "var(--primary-indigo)",
+                            }}
                           />
                           <span>
-                            I have counted out {formatIdrAmount(matchedOrder.amountUsdc) ?? `${matchedOrder.amountUsdc.toFixed(2)} USDC`} in cash for this customer
+                            I have counted out{" "}
+                            {formatIdrAmount(matchedOrder.amountUsdc) ??
+                              `${matchedOrder.amountUsdc.toFixed(2)} USDC`}{" "}
+                            in cash for this customer
                           </span>
                         </label>
 
@@ -1069,7 +1269,12 @@ export default function BoothApplication() {
                             className={styles.submitBtn}
                             style={{ flex: 1, marginTop: 0 }}
                             disabled={!cashCounted || isSubmitting}
-                            onClick={() => executeClaimOrder(matchedOrder.id, matchedOrder.amountUsdc)}
+                            onClick={() =>
+                              executeClaimOrder(
+                                matchedOrder.id,
+                                matchedOrder.amountUsdc,
+                              )
+                            }
                           >
                             {isSubmitting
                               ? "Claiming..."
@@ -1088,7 +1293,13 @@ export default function BoothApplication() {
                         </div>
                       </>
                     ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 12,
+                        }}
+                      >
                         <div className={styles.dashboardAlert}>
                           <p>
                             {verificationCode.trim()
@@ -1119,25 +1330,38 @@ export default function BoothApplication() {
                     )}
 
                     <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      Claiming is final. The escrow contract checks keccak256(code) on-chain before releasing USDC.
+                      Claiming is final. The escrow contract checks
+                      keccak256(code) on-chain before releasing USDC.
                     </p>
                   </div>
 
                   <div className={styles.deskCard}>
                     <div className={styles.deskCardHeader}>
                       <h3 className={styles.deskCardTitle}>Awaiting pickup</h3>
-                      <span className={styles.stepPill}>{pendingOrders.length}</span>
+                      <span className={styles.stepPill}>
+                        {pendingOrders.length}
+                      </span>
                     </div>
 
                     {pendingOrders.length === 0 ? (
                       <div className={styles.dashboardAlert}>
-                        <p>No pending cash-out orders assigned to your booth right now.</p>
+                        <p>
+                          No pending cash-out orders assigned to your booth
+                          right now.
+                        </p>
                       </div>
                     ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 10,
+                        }}
+                      >
                         {pendingOrders.map((order) => {
                           const isMatched = matchedOrder?.id === order.id;
-                          const expiresSoon = order.expiresAt - nowSec < 4 * 3600;
+                          const expiresSoon =
+                            order.expiresAt - nowSec < 4 * 3600;
                           return (
                             <button
                               key={order.id}
@@ -1145,27 +1369,61 @@ export default function BoothApplication() {
                               className={`${styles.orderItem} ${isMatched ? styles.orderItemMatched : ""}`}
                               onClick={() => {
                                 setOrderIdInput(String(order.id));
-                                setPayoutAmountInput(order.amountUsdc.toFixed(2));
+                                setPayoutAmountInput(
+                                  order.amountUsdc.toFixed(2),
+                                );
                                 setShowVerifyModal(true);
                               }}
                             >
-                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                                <strong style={{ fontSize: 14, color: "var(--foreground)" }}>Order #{order.id}</strong>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  width: "100%",
+                                }}
+                              >
+                                <strong
+                                  style={{
+                                    fontSize: 14,
+                                    color: "var(--foreground)",
+                                  }}
+                                >
+                                  Order #{order.id}
+                                </strong>
                                 <span
                                   style={{
                                     fontSize: 12,
                                     fontWeight: 600,
-                                    color: isMatched ? "var(--accent-emerald)" : expiresSoon ? "var(--accent-amber)" : "var(--text-description)"
+                                    color: isMatched
+                                      ? "var(--accent-emerald)"
+                                      : expiresSoon
+                                        ? "var(--accent-amber)"
+                                        : "var(--text-description)",
                                   }}
                                 >
-                                  {isMatched ? "Matched" : expiresSoon ? "Expires soon" : "Pending"}
+                                  {isMatched
+                                    ? "Matched"
+                                    : expiresSoon
+                                      ? "Expires soon"
+                                      : "Pending"}
                                 </span>
                               </div>
-                              <div className={styles.receiptRowVal} style={{ fontSize: 13 }}>
+                              <div
+                                className={styles.receiptRowVal}
+                                style={{ fontSize: 13 }}
+                              >
                                 {order.amountUsdc.toFixed(2)} USDC
-                                {formatIdrAmount(order.amountUsdc) ? ` · ${formatIdrAmount(order.amountUsdc)}` : ""}
+                                {formatIdrAmount(order.amountUsdc)
+                                  ? ` · ${formatIdrAmount(order.amountUsdc)}`
+                                  : ""}
                               </div>
-                              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: "var(--text-muted)",
+                                }}
+                              >
                                 Expires in {formatExpiry(order.expiresAt)}
                               </div>
                             </button>
@@ -1174,8 +1432,15 @@ export default function BoothApplication() {
                       </div>
                     )}
 
-                    <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                      Orders appear here as soon as a customer locks USDC for your booth. Expired orders are refunded to the sender.
+                    <p
+                      style={{
+                        fontSize: 12,
+                        color: "var(--text-muted)",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      Orders appear here as soon as a customer locks USDC for
+                      your booth. Expired orders are refunded to the sender.
                     </p>
                   </div>
                 </div>
@@ -1187,23 +1452,42 @@ export default function BoothApplication() {
                     </div>
                     {claimedOrders.length === 0 ? (
                       <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
-                        Completed on-chain cash-outs will appear here once claimed.
+                        Completed on-chain cash-outs will appear here once
+                        claimed.
                       </p>
                     ) : (
                       <div>
                         {claimedOrders.slice(0, 5).map((order) => (
                           <div key={order.id} className={styles.payoutRow}>
                             <div>
-                              <div style={{ fontSize: 14, fontWeight: 600, color: "var(--foreground)" }}>
-                                Order #{order.id} · {order.amountUsdc.toFixed(2)} USDC
+                              <div
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: 600,
+                                  color: "var(--foreground)",
+                                }}
+                              >
+                                Order #{order.id} ·{" "}
+                                {order.amountUsdc.toFixed(2)} USDC
                               </div>
-                              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  color: "var(--text-muted)",
+                                }}
+                              >
                                 {formatIdrAmount(order.amountUsdc)
                                   ? `${formatIdrAmount(order.amountUsdc)} handed out`
                                   : "Claimed on-chain"}
                               </div>
                             </div>
-                            <span style={{ fontSize: 12, color: "var(--accent-emerald)", fontFamily: "var(--font-mono)" }}>
+                            <span
+                              style={{
+                                fontSize: 12,
+                                color: "var(--accent-emerald)",
+                                fontFamily: "var(--font-mono)",
+                              }}
+                            >
                               Claimed
                             </span>
                           </div>
@@ -1218,11 +1502,20 @@ export default function BoothApplication() {
                     </div>
                     <div className={styles.receiptRow}>
                       <span>Collateral stake</span>
-                      <span className={styles.receiptRowVal}>{existingBooth.collateral} USDC</span>
+                      <span className={styles.receiptRowVal}>
+                        {existingBooth.collateral} USDC
+                      </span>
                     </div>
                     <div className={styles.receiptRow}>
                       <span>Registry status</span>
-                      <span style={{ color: "var(--accent-emerald)", fontWeight: 600 }}>Approved</span>
+                      <span
+                        style={{
+                          color: "var(--accent-emerald)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Approved
+                      </span>
                     </div>
                     {exitRequestedAt === 0 ? (
                       <button
@@ -1234,8 +1527,16 @@ export default function BoothApplication() {
                         Request 24h exit and reclaim stake
                       </button>
                     ) : Date.now() / 1000 < exitRequestedAt + 86400 ? (
-                      <button type="button" className={styles.cancelBtn} disabled>
-                        Exit cooldown active (available {new Date((exitRequestedAt + 86400) * 1000).toLocaleString()})
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        disabled
+                      >
+                        Exit cooldown active (available{" "}
+                        {new Date(
+                          (exitRequestedAt + 86400) * 1000,
+                        ).toLocaleString()}
+                        )
                       </button>
                     ) : (
                       <button
@@ -1247,56 +1548,103 @@ export default function BoothApplication() {
                         Deactivate booth & reclaim stake
                       </button>
                     )}
-                    <p style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                      Your booth stops receiving new orders. Your stake is released after the 24-hour cooldown.
+                    <p
+                      style={{
+                        fontSize: 12,
+                        color: "var(--text-muted)",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      Your booth stops receiving new orders. Your stake is
+                      released after the 24-hour cooldown.
                     </p>
                   </div>
                 </div>
 
                 {/* Customer Verification Modal */}
                 {showVerifyModal && (
-                  <div style={{
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    backgroundColor: "rgba(0, 0, 0, 0.8)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    zIndex: 9999
-                  }}>
-                    <div style={{
-                      backgroundColor: "var(--card-bg)",
-                      border: "1px solid var(--card-border-active)",
-                      borderRadius: "16px",
-                      padding: "24px",
-                      width: "90%",
-                      maxWidth: "400px",
-                      color: "var(--foreground)",
+                  <div
+                    style={{
+                      position: "fixed",
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      backgroundColor: "rgba(0, 0, 0, 0.8)",
                       display: "flex",
-                      flexDirection: "column",
-                      gap: "16px"
-                    }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <h3 style={{ fontSize: "18px", fontWeight: 600 }}>Confirm Remittance Release</h3>
-                        <button 
+                      alignItems: "center",
+                      justifyContent: "center",
+                      zIndex: 9999,
+                    }}
+                  >
+                    <div
+                      style={{
+                        backgroundColor: "var(--card-bg)",
+                        border: "1px solid var(--card-border-active)",
+                        borderRadius: "16px",
+                        padding: "24px",
+                        width: "90%",
+                        maxWidth: "400px",
+                        color: "var(--foreground)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "16px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <h3 style={{ fontSize: "18px", fontWeight: 600 }}>
+                          Confirm Remittance Release
+                        </h3>
+                        <button
                           onClick={() => setShowVerifyModal(false)}
-                          style={{ background: "transparent", border: "none", color: "var(--text-description)", cursor: "pointer" }}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "var(--text-description)",
+                            cursor: "pointer",
+                          }}
                         >
                           <X size={18} />
                         </button>
                       </div>
 
-                      <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px" }}>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <label htmlFor="modalPickupCode" style={{ color: "var(--text-description)", fontSize: "11px" }}>Transaction pickup code</label>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "12px",
+                          fontSize: "14px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          <label
+                            htmlFor="modalPickupCode"
+                            style={{
+                              color: "var(--text-description)",
+                              fontSize: "11px",
+                            }}
+                          >
+                            Transaction pickup code
+                          </label>
                           <input
                             id="modalPickupCode"
                             type="text"
                             value={verificationCode}
-                            onChange={(e) => setVerificationCode(e.target.value.toUpperCase())}
+                            onChange={(e) =>
+                              setVerificationCode(e.target.value.toUpperCase())
+                            }
                             style={{
                               backgroundColor: "rgba(255, 255, 255, 0.05)",
                               border: "1px solid var(--card-border)",
@@ -1305,14 +1653,28 @@ export default function BoothApplication() {
                               color: "var(--primary-hover)",
                               fontFamily: "var(--font-mono)",
                               fontSize: "14px",
-                              outline: "none"
+                              outline: "none",
                             }}
                             placeholder="REMIT-XXXXXXXX"
                           />
                         </div>
 
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <label htmlFor="modalOrderId" style={{ color: "var(--text-description)", fontSize: "11px" }}>Escrow order ID</label>
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          <label
+                            htmlFor="modalOrderId"
+                            style={{
+                              color: "var(--text-description)",
+                              fontSize: "11px",
+                            }}
+                          >
+                            Escrow order ID
+                          </label>
                           <input
                             id="modalOrderId"
                             type="number"
@@ -1325,19 +1687,35 @@ export default function BoothApplication() {
                               padding: "10px",
                               color: "var(--foreground)",
                               fontSize: "14px",
-                              outline: "none"
+                              outline: "none",
                             }}
                             placeholder="e.g. 1"
                           />
                         </div>
 
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <label htmlFor="modalPayoutAmount" style={{ color: "var(--text-description)", fontSize: "11px" }}>Payout amount (USDC)</label>
-                          <input 
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "6px",
+                          }}
+                        >
+                          <label
+                            htmlFor="modalPayoutAmount"
+                            style={{
+                              color: "var(--text-description)",
+                              fontSize: "11px",
+                            }}
+                          >
+                            Payout amount (USDC)
+                          </label>
+                          <input
                             id="modalPayoutAmount"
-                            type="number" 
+                            type="number"
                             value={payoutAmountInput}
-                            onChange={(e) => setPayoutAmountInput(e.target.value)}
+                            onChange={(e) =>
+                              setPayoutAmountInput(e.target.value)
+                            }
                             style={{
                               backgroundColor: "rgba(255, 255, 255, 0.05)",
                               border: "1px solid var(--card-border)",
@@ -1345,22 +1723,53 @@ export default function BoothApplication() {
                               padding: "10px",
                               color: "var(--foreground)",
                               fontSize: "14px",
-                              outline: "none"
+                              outline: "none",
                             }}
                             placeholder="e.g. 50"
                           />
                         </div>
 
-                        <div style={{ borderTop: "1px solid var(--card-border)", paddingTop: "12px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                          <span style={{ color: "var(--text-description)", fontSize: "11px" }}>Calculated commission (1% fee)</span>
-                          <strong style={{ fontSize: "15px", color: "var(--accent-emerald)" }}>
-                            +${(parseFloat(payoutAmountInput || "0") * 0.01).toFixed(2)} USDC
+                        <div
+                          style={{
+                            borderTop: "1px solid var(--card-border)",
+                            paddingTop: "12px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "4px",
+                          }}
+                        >
+                          <span
+                            style={{
+                              color: "var(--text-description)",
+                              fontSize: "11px",
+                            }}
+                          >
+                            Calculated commission (1% fee)
+                          </span>
+                          <strong
+                            style={{
+                              fontSize: "15px",
+                              color: "var(--accent-emerald)",
+                            }}
+                          >
+                            +$
+                            {(
+                              parseFloat(payoutAmountInput || "0") * 0.01
+                            ).toFixed(2)}{" "}
+                            USDC
                           </strong>
                         </div>
                       </div>
 
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", marginTop: "8px" }}>
-                        <button 
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: "12px",
+                          marginTop: "8px",
+                        }}
+                      >
+                        <button
                           onClick={() => setShowVerifyModal(false)}
                           style={{
                             backgroundColor: "rgba(255, 255, 255, 0.05)",
@@ -1369,12 +1778,12 @@ export default function BoothApplication() {
                             borderRadius: "8px",
                             padding: "10px",
                             fontWeight: 600,
-                            cursor: "pointer"
+                            cursor: "pointer",
                           }}
                         >
                           Cancel
                         </button>
-                        <button 
+                        <button
                           onClick={confirmVerifyTransfer}
                           style={{
                             backgroundColor: "var(--primary-indigo)",
@@ -1383,7 +1792,7 @@ export default function BoothApplication() {
                             borderRadius: "8px",
                             padding: "10px",
                             fontWeight: 700,
-                            cursor: "pointer"
+                            cursor: "pointer",
                           }}
                         >
                           Confirm Release
@@ -1398,11 +1807,17 @@ export default function BoothApplication() {
             {existingBooth.status === "REJECTED" && (
               <div className={styles.rejectedDashboard}>
                 <div className={styles.rejectedAlert}>
-                  <p>Your application did not satisfy compliance vetting. Your locked 10 USDC collateral deposit has been refunded to your wallet address.</p>
+                  <p>
+                    Your application did not satisfy compliance vetting. Your
+                    locked 10 USDC collateral deposit has been refunded to your
+                    wallet address.
+                  </p>
                 </div>
                 <div className={styles.infoRow}>
                   <span>Escrow Refund Status:</span>
-                  <strong style={{ color: "var(--accent-danger)" }}>Collateral refunded</strong>
+                  <strong style={{ color: "var(--accent-danger)" }}>
+                    Collateral refunded
+                  </strong>
                 </div>
               </div>
             )}
@@ -1412,7 +1827,8 @@ export default function BoothApplication() {
             <div className={styles.sectionHeader}>
               <h1 className={styles.sectionTitle}>Partner Booth Application</h1>
               <p className={styles.sectionSubtitle}>
-                Register your retail storefront to serve as a local cross-border withdrawal node and earn commissions on cash-out transactions.
+                Register your retail storefront to serve as a local cross-border
+                withdrawal node and earn commissions on cash-out transactions.
               </p>
             </div>
 
@@ -1420,9 +1836,13 @@ export default function BoothApplication() {
               <div className={styles.successPanel}>
                 <Check size={20} className={styles.successIcon} />
                 <div>
-                  <h4 className={styles.successTitle}>Application Registered</h4>
+                  <h4 className={styles.successTitle}>
+                    Application Registered
+                  </h4>
                   <p className={styles.successDesc}>
-                    Your collateral stake has been locked in escrow and your booth has been registered on-chain. Admin approval will activate your node in the physical map.
+                    Your collateral stake has been locked in escrow and your
+                    booth has been registered on-chain. Admin approval will
+                    activate your node in the physical map.
                   </p>
                 </div>
               </div>
@@ -1442,7 +1862,9 @@ export default function BoothApplication() {
               <div className={styles.pendingPanel}>
                 <Loader2 size={24} className={styles.spin} />
                 <div>
-                  <h4 className={styles.pendingTitle}>Transaction Processing...</h4>
+                  <h4 className={styles.pendingTitle}>
+                    Transaction Processing...
+                  </h4>
                   <p className={styles.pendingDesc}>{txStep}</p>
                 </div>
               </div>
@@ -1464,7 +1886,9 @@ export default function BoothApplication() {
                 }}
               >
                 <div style={{ fontSize: 13 }}>
-                  <span style={{ color: "var(--text-description)" }}>Testnet MockUSDC: </span>
+                  <span style={{ color: "var(--text-description)" }}>
+                    Testnet MockUSDC:{" "}
+                  </span>
                   <strong style={{ fontFamily: "var(--font-mono)" }}>
                     {usdcBalance !== null ? `${usdcBalance} USDC` : "Loading…"}
                   </strong>
@@ -1513,9 +1937,9 @@ export default function BoothApplication() {
                   <label className={styles.fieldLabel}>Storefront Name</label>
                   <div className={styles.inputIconWrapper}>
                     <Store size={14} className={styles.inputIcon} />
-                    <input 
-                      type="text" 
-                      className={styles.formInput} 
+                    <input
+                      type="text"
+                      className={styles.formInput}
                       placeholder="e.g. Sari-Sari Store Central"
                       value={storeName}
                       onChange={(e) => setStoreName(e.target.value)}
@@ -1526,12 +1950,14 @@ export default function BoothApplication() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.fieldLabel}>Owner / Legal Representative</label>
+                  <label className={styles.fieldLabel}>
+                    Owner / Legal Representative
+                  </label>
                   <div className={styles.inputIconWrapper}>
                     <User size={14} className={styles.inputIcon} />
-                    <input 
-                      type="text" 
-                      className={styles.formInput} 
+                    <input
+                      type="text"
+                      className={styles.formInput}
                       placeholder="e.g. Maria Santos"
                       value={ownerName}
                       onChange={(e) => setOwnerName(e.target.value)}
@@ -1542,12 +1968,14 @@ export default function BoothApplication() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.fieldLabel}>Contact Email Address</label>
+                  <label className={styles.fieldLabel}>
+                    Contact Email Address
+                  </label>
                   <div className={styles.inputIconWrapper}>
                     <Mail size={14} className={styles.inputIcon} />
-                    <input 
-                      type="email" 
-                      className={styles.formInput} 
+                    <input
+                      type="email"
+                      className={styles.formInput}
                       placeholder="e.g. owner@store.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -1558,12 +1986,14 @@ export default function BoothApplication() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.fieldLabel}>Collateral Deposit Commitment (USDC)</label>
+                  <label className={styles.fieldLabel}>
+                    Collateral Deposit Commitment (USDC)
+                  </label>
                   <div className={styles.inputIconWrapper}>
                     <DollarSign size={14} className={styles.inputIcon} />
-                    <input 
-                      type="number" 
-                      className={styles.formInput} 
+                    <input
+                      type="number"
+                      className={styles.formInput}
                       placeholder="Minimum 10 USDC"
                       min="10"
                       value={collateral}
@@ -1574,13 +2004,18 @@ export default function BoothApplication() {
                   </div>
                 </div>
 
-                <div className={styles.formField} style={{ gridColumn: "span 2" }}>
-                  <label className={styles.fieldLabel}>Physical Store Address</label>
+                <div
+                  className={styles.formField}
+                  style={{ gridColumn: "span 2" }}
+                >
+                  <label className={styles.fieldLabel}>
+                    Physical Store Address
+                  </label>
                   <div className={styles.inputIconWrapper}>
                     <MapPin size={14} className={styles.inputIcon} />
-                    <input 
-                      type="text" 
-                      className={styles.formInput} 
+                    <input
+                      type="text"
+                      className={styles.formInput}
                       placeholder="e.g. Jl. Sudirman No. 12, Jakarta, Indonesia"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
@@ -1590,10 +2025,25 @@ export default function BoothApplication() {
                   </div>
                 </div>
 
-                <div className={styles.formField} style={{ gridColumn: "span 2" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                    <label className={styles.fieldLabel}>Coordinates (Latitude, Longitude)</label>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <div
+                  className={styles.formField}
+                  style={{ gridColumn: "span 2" }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <label className={styles.fieldLabel}>
+                      Coordinates (Latitude, Longitude)
+                    </label>
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 10 }}
+                    >
                       <button
                         type="button"
                         onClick={handleFindFromAddress}
@@ -1629,9 +2079,9 @@ export default function BoothApplication() {
                   </div>
                   <div className={styles.inputIconWrapper}>
                     <MapPin size={14} className={styles.inputIcon} />
-                    <input 
-                      type="text" 
-                      className={styles.formInput} 
+                    <input
+                      type="text"
+                      className={styles.formInput}
                       placeholder="e.g. -6.2088, 106.8456"
                       value={coordinates}
                       onChange={(e) => setCoordinates(e.target.value)}
@@ -1639,30 +2089,36 @@ export default function BoothApplication() {
                       disabled={isSubmitting}
                     />
                   </div>
-                  {suggestedCoords && suggestedCoords.coords !== coordinates.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => setCoordinates(suggestedCoords.coords)}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "var(--accent-emerald)",
-                        fontSize: 12,
-                        textAlign: "left",
-                        cursor: "pointer",
-                        padding: 0,
-                        marginTop: 4,
-                      }}
-                    >
-                      Use suggested: {suggestedCoords.coords}
-                    </button>
-                  )}
+                  {suggestedCoords &&
+                    suggestedCoords.coords !== coordinates.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setCoordinates(suggestedCoords.coords)}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "var(--accent-emerald)",
+                          fontSize: 12,
+                          textAlign: "left",
+                          cursor: "pointer",
+                          padding: 0,
+                          marginTop: 4,
+                        }}
+                      >
+                        Use suggested: {suggestedCoords.coords}
+                      </button>
+                    )}
                 </div>
 
-                <div className={styles.formField} style={{ gridColumn: "span 2" }}>
-                  <label className={styles.fieldLabel}>Store Description & Operating Hours</label>
-                  <textarea 
-                    className={styles.formTextarea} 
+                <div
+                  className={styles.formField}
+                  style={{ gridColumn: "span 2" }}
+                >
+                  <label className={styles.fieldLabel}>
+                    Store Description & Operating Hours
+                  </label>
+                  <textarea
+                    className={styles.formTextarea}
                     placeholder="Describe your general store layout, regular cash flow, operating hours, and why you would be a reliable cashout merchant."
                     rows={4}
                     value={description}
@@ -1672,12 +2128,16 @@ export default function BoothApplication() {
                 </div>
               </div>
 
-              <button 
-                type="submit" 
-                className={styles.submitBtn} 
+              <button
+                type="submit"
+                className={styles.submitBtn}
                 disabled={isSubmitting || !registryAddress}
               >
-                {!walletAddress ? "Connect Wallet to Submit" : isSubmitting ? "Processing..." : "Submit On-Chain Application"}
+                {!walletAddress
+                  ? "Connect Wallet to Submit"
+                  : isSubmitting
+                    ? "Processing..."
+                    : "Submit On-Chain Application"}
               </button>
             </form>
           </section>
