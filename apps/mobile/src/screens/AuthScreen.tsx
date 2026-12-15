@@ -7,13 +7,13 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   Modal,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Hex } from 'viem';
 import { THEME } from '../config/theme';
+import { AppAlert } from '../components/AppAlert';
 import { backupService } from '../services/backupService';
 import { walletService, WalletState } from '../services/walletService';
 
@@ -30,7 +30,7 @@ export default function AuthScreen({ onStartSetup, onRestoreSuccess }: AuthScree
 
   const handleRestoreFromDrive = async () => {
     if (!restorePassphrase.trim()) {
-      Alert.alert('Passphrase Required', 'Enter your backup recovery passphrase.');
+      AppAlert.alert('Passphrase Required', 'Enter your backup recovery passphrase.');
       return;
     }
     setIsRestoring(true);
@@ -52,7 +52,7 @@ export default function AuthScreen({ onStartSetup, onRestoreSuccess }: AuthScree
       onRestoreSuccess?.(walletState);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to restore backup.';
-      Alert.alert('Restore Failed', msg);
+      AppAlert.alert('Restore Failed', msg);
     } finally {
       setIsRestoring(false);
     }
@@ -60,7 +60,7 @@ export default function AuthScreen({ onStartSetup, onRestoreSuccess }: AuthScree
 
   const handleBiometricAuth = () => {
     if (!username.trim()) {
-      Alert.alert("Username Required", "Please enter a username or email to secure your account.");
+      AppAlert.alert("Username Required", "Please enter a username or email to secure your account.");
       return;
     }
     // Initiate wallet setup
@@ -69,7 +69,7 @@ export default function AuthScreen({ onStartSetup, onRestoreSuccess }: AuthScree
 
   const handleGoogleAuth = () => {
     if (!username.trim()) {
-      Alert.alert("Username/Email Required", "Please enter your email or username first.");
+      AppAlert.alert("Username/Email Required", "Please enter your email or username first.");
       return;
     }
     // Simulate/Initiate Google auth

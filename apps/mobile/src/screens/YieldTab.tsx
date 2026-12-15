@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Alert,
   ScrollView,
   Linking,
   Modal,
@@ -15,6 +14,7 @@ import { ArrowsClockwise, ArrowUpRight, CheckCircle } from 'phosphor-react-nativ
 import { walletService, WalletState } from '../services/walletService';
 import { TxItem } from './HistoryTab';
 import { THEME } from '../config/theme';
+import { AppAlert } from '../components/AppAlert';
 import { floor6, formatUsd, splitTicking } from '../services/formatUsd';
 
 interface YieldTabProps {
@@ -106,11 +106,11 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
 
   const handleDeposit = async () => {
     if (!amount.trim() || parseFloat(amount) <= 0) {
-      Alert.alert("Error", "Please enter a valid USDC amount.");
+      AppAlert.alert("Error", "Please enter a valid USDC amount.");
       return;
     }
     if (parseFloat(amount) > parseFloat(walletBalance)) {
-      Alert.alert("Insufficient Balance", `You only have ${formatUsd(walletBalance)} USDC available.`);
+      AppAlert.alert("Insufficient Balance", `You only have ${formatUsd(walletBalance)} USDC available.`);
       return;
     }
 
@@ -145,7 +145,7 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
       // Refresh both balances
       await Promise.all([fetchYieldBalance(), onRefreshBalance()]);
     } catch (e: any) {
-      Alert.alert("Deposit Failed", e.message || "Failed to deposit to yield vault.");
+      AppAlert.alert("Deposit Failed", e.message || "Failed to deposit to yield vault.");
     } finally {
       setIsProcessing(false);
       setTxProgress('');
@@ -155,12 +155,12 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
   const handleWithdraw = async () => {
     const withdrawAmount = amount.trim();
     if (!withdrawAmount || parseFloat(withdrawAmount) <= 0) {
-      Alert.alert("Error", "Please enter a valid USDC amount.");
+      AppAlert.alert("Error", "Please enter a valid USDC amount.");
       return;
     }
     // Check against the live vault balance, not the last fetched one
     if (parseFloat(withdrawAmount) > displayBalance) {
-      Alert.alert("Insufficient Yield Balance", `You only have ${formatUsd(displayBalance)} USDC in the vault.`);
+      AppAlert.alert("Insufficient Yield Balance", `You only have ${formatUsd(displayBalance)} USDC in the vault.`);
       return;
     }
 
@@ -195,7 +195,7 @@ export default function YieldTab({ wallet, walletBalance, onTransactionComplete,
       // Refresh both balances
       await Promise.all([fetchYieldBalance(), onRefreshBalance()]);
     } catch (e: any) {
-      Alert.alert("Withdrawal Failed", e.message || "Failed to withdraw from yield vault.");
+      AppAlert.alert("Withdrawal Failed", e.message || "Failed to withdraw from yield vault.");
     } finally {
       setIsProcessing(false);
       setTxProgress('');

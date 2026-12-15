@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
-  Alert,
   Clipboard,
   Platform,
   Linking,
@@ -40,11 +39,13 @@ import { isAddress } from 'viem';
 import { CIRCLE_AMOY_USDC_ADDRESS, computeIdrEstimate } from '@repo/contracts-sdk';
 import { WEB3_CONFIG } from '../config/env';
 import { THEME } from '../config/theme';
+import { AppAlert } from '../components/AppAlert';
 import { registerPushToken } from '../services/pushService';
 import { fetchDailyIdrRate, formatIdr, DailyIdrRate } from '../services/fxService';
 import { walletService, WalletState } from '../services/walletService';
 import BoothsTab, { BoothInfo } from './BoothsTab';
 import HistoryTab, { TxItem } from './HistoryTab';
+import { loadStoredTxs, saveStoredTxs } from '../services/txStorage';
 import ProfileTab from './ProfileTab';
 import YieldTab from './YieldTab';
 
@@ -144,10 +145,8 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
 
   const loadStoredData = async () => {
     try {
-      const storedTxs = await SecureStore.getItemAsync('remitchain_custom_txs');
-      if (storedTxs) {
-        setCustomTxs(JSON.parse(storedTxs));
-      }
+      const storedTxs = await loadStoredTxs<TxItem>(wallet.smartAccountAddress);
+      setCustomTxs(storedTxs);
       const storedCashOut = await SecureStore.getItemAsync('remitchain_active_cashout');
       if (storedCashOut) {
         const parsed = JSON.parse(storedCashOut);
@@ -260,7 +259,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           if (onChainOrder.status !== 0) {
             setActiveCashOut(null);
             await SecureStore.deleteItemAsync('remitchain_active_cashout').catch(() => {});
-            Alert.alert('Order Settled', 'This cash-out order has already been claimed or refunded.');
+            AppAlert.alert('Order Settled', 'This cash-out order has already been claimed or refunded.');
             await fetchBalance();
             return;
           }
@@ -275,10 +274,10 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       await SecureStore.deleteItemAsync('remitchain_active_cashout').catch(() => {});
       await fetchBalance();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      Alert.alert('USDC Refunded', 'Expired escrow funds have been returned to your smart wallet.');
+      AppAlert.alert('USDC Refunded', 'Expired escrow funds have been returned to your smart wallet.');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Refund failed.';
-      Alert.alert('Refund Failed', msg);
+      AppAlert.alert('Refund Failed', msg);
     } finally {
       setIsRefunding(false);
     }
@@ -292,7 +291,6 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     setPickupCode(generatedCode);
     setActiveTab('dashboard');
     setShowTransferModal(true);
-    Alert.alert("Booth Selected", `Cash-out mode enabled with pickup code ${generatedCode}.`);
   };
 
   const handleClaimFaucet = async () => {
@@ -317,12 +315,12 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       };
       const updatedTxs = [faucetTx, ...customTxs];
       setCustomTxs(updatedTxs);
-      await SecureStore.setItemAsync('remitchain_custom_txs', JSON.stringify(updatedTxs)).catch(() => {});
+      await saveStoredTxs(wallet.smartAccountAddress, updatedTxs).catch(() => {});
       await fetchBalance();
-      Alert.alert("Faucet Claimed", "1,000 MockUSDC minted to your Smart Account.");
+      AppAlert.alert("Faucet Claimed", "1,000 MockUSDC minted to your Smart Account.");
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Faucet claim failed.";
-      Alert.alert("Error", msg);
+      AppAlert.alert("Error", msg);
     } finally {
       setIsRefreshing(false);
     }
@@ -331,19 +329,19 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
   const handleSendTransfer = async () => {
     const parsedAmount = parseFloat(amount.trim());
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      Alert.alert("Error", "Please enter a valid positive USDC amount.");
+      AppAlert.alert("Error", "Please enter a valid positive USDC amount.");
       return;
     }
     if (!isAddress(recipient.trim())) {
-      Alert.alert("Error", "Please enter a valid 0x recipient address.");
+      AppAlert.alert("Error", "Please enter a valid 0x recipient address.");
       return;
     }
     if (isSplit && !isAddress(savingsRecipient.trim())) {
-      Alert.alert("Error", "Please enter a valid 0x savings address.");
+      AppAlert.alert("Error", "Please enter a valid 0x savings address.");
       return;
     }
     if (isCashOut && !pickupCode.trim()) {
-      Alert.alert("Error", "Please enter a pickup code for the merchant cash-out.");
+      AppAlert.alert("Error", "Please enter a pickup code for the merchant cash-out.");
       return;
     }
 
@@ -489,7 +487,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       const updatedTxs = [savedTx, ...customTxs];
       setCustomTxs(updatedTxs);
       try {
-        await SecureStore.setItemAsync('remitchain_custom_txs', JSON.stringify(updatedTxs));
+        await saveStoredTxs(wallet.smartAccountAddress, updatedTxs);
       } catch (e) {
         console.warn("Failed to persist custom transaction:", e);
       }
@@ -501,7 +499,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       setAmount('');
       await fetchBalance();
     } catch (e: any) {
-      Alert.alert("Transaction Failed", e.message || "Failed to submit transaction.");
+      AppAlert.alert("Transaction Failed", e.message || "Failed to submit transaction.");
     } finally {
       setIsSending(false);
     }
@@ -531,7 +529,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
             onTransactionComplete={(tx: TxItem) => {
               const updatedTxs = [tx, ...customTxs];
               setCustomTxs(updatedTxs);
-              SecureStore.setItemAsync('remitchain_custom_txs', JSON.stringify(updatedTxs)).catch(() => {});
+              saveStoredTxs(wallet.smartAccountAddress, updatedTxs).catch(() => {});
             }}
             onRefreshBalance={fetchBalance}
           />

@@ -38,6 +38,7 @@ import AuthScreen from './src/screens/AuthScreen';
 import WalletSetupScreen from './src/screens/WalletSetupScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import { walletService, WalletState } from './src/services/walletService';
+import { AppAlertHost } from './src/components/AppAlert';
 
 type AppScreen = 'loading' | 'auth' | 'setup' | 'dashboard';
 
@@ -118,6 +119,8 @@ export default function App() {
           onLogout={handleLogout}
         />
       )}
+
+      <AppAlertHost />
     </View>
   );
 }

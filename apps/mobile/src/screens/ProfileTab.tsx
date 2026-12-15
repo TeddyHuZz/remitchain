@@ -7,7 +7,6 @@ import {
   Clipboard,
   Modal,
   TextInput,
-  Alert,
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
@@ -15,6 +14,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Haptics from 'expo-haptics';
 import { Copy, CheckCircle, Check } from 'phosphor-react-native';
 import { THEME } from '../config/theme';
+import { AppAlert } from '../components/AppAlert';
 import { backupService } from '../services/backupService';
 import { walletService, WalletState } from '../services/walletService';
 
@@ -60,7 +60,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
 
   const handleBackupToDrive = async () => {
     if (backupPassphrase.trim().length < 8) {
-      Alert.alert('Passphrase Required', 'Enter at least 8 characters to encrypt your backup.');
+      AppAlert.alert('Passphrase Required', 'Enter at least 8 characters to encrypt your backup.');
       return;
     }
     setIsBackingUp(true);
@@ -75,10 +75,10 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
       setLastBackupAt(nowIso);
       setShowBackupModal(false);
       setBackupPassphrase('');
-      Alert.alert('Backup Complete', 'Your AES-256-GCM encrypted wallet backup is saved to Google Drive.');
+      AppAlert.alert('Backup Complete', 'Your AES-256-GCM encrypted wallet backup is saved to Google Drive.');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Backup failed.';
-      Alert.alert('Backup Error', msg);
+      AppAlert.alert('Backup Error', msg);
     } finally {
       setIsBackingUp(false);
     }
