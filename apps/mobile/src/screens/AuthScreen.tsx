@@ -68,11 +68,6 @@ export default function AuthScreen({ onStartSetup, onRestoreSuccess }: AuthScree
   };
 
   const handleGoogleAuth = () => {
-    if (!username.trim()) {
-      AppAlert.alert("Username/Email Required", "Please enter your email or username first.");
-      return;
-    }
-    // Simulate/Initiate Google auth
     onStartSetup(username.trim(), 'google');
   };
 

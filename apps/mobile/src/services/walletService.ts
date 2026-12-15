@@ -145,8 +145,8 @@ class WalletService {
     }
   }
 
-  private getUserVaultKey(username: string): string {
-    return getUserVaultKey(username);
+  private getUserVaultKey(username: string, method: 'passkey' | 'google' = 'passkey'): string {
+    return getUserVaultKey(username, method);
   }
 
   async getOrCreatePrivateKey(username?: string): Promise<Hex> {
@@ -191,11 +191,11 @@ class WalletService {
 
   async restoreWalletFromKey(username: string, privateKey: Hex): Promise<WalletState> {
     const authOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
-    await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey);
+    await SecureStore.setItemAsync(this.getUserVaultKey(username, 'passkey'), privateKey);
     await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, authOptions);
     this.sessionPrivateKey = privateKey;
     await SecureStore.setItemAsync(USERNAME_KEY, username);
-    await SecureStore.setItemAsync('remitchain_auth_method', 'google');
+    await SecureStore.setItemAsync('remitchain_auth_method', 'passkey');
 
     const ownerAccount = privateKeyToAccount(privateKey);
     const ownerAddress = ownerAccount.address;
@@ -270,10 +270,11 @@ class WalletService {
     onProgress?: (status: string) => void
   ): Promise<WalletState> {
     let privateKey: Hex;
+    let resolvedUsername = username.trim();
 
     if (loginMethod === 'passkey') {
       onProgress?.("Securing device keys with biometrics...");
-      privateKey = await this.getOrCreatePrivateKey(username);
+      privateKey = await this.getOrCreatePrivateKey(resolvedUsername);
     } else {
       // Google Login via Web3Auth MPC
       onProgress?.("Initializing Web3Auth Client...");
@@ -293,9 +294,17 @@ class WalletService {
         }
 
         privateKey = result.signer.privateKey as Hex;
+        if (!resolvedUsername) {
+          let userInfo: any = null;
+          try {
+            userInfo = web3auth.userInfo();
+          } catch {}
+          const emailPrefix = typeof userInfo?.email === 'string' ? userInfo.email.split('@')[0] : '';
+          resolvedUsername = emailPrefix || userInfo?.name || 'GoogleUser';
+        }
 
         const storeAuthOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
-        await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey);
+        await SecureStore.setItemAsync(this.getUserVaultKey(resolvedUsername, 'google'), privateKey);
         await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, storeAuthOptions);
         this.sessionPrivateKey = privateKey;
       } catch (err: any) {
@@ -306,7 +315,7 @@ class WalletService {
     const ownerAccount = privateKeyToAccount(privateKey);
     const ownerAddress = ownerAccount.address;
 
-    await SecureStore.setItemAsync(USERNAME_KEY, username);
+    await SecureStore.setItemAsync(USERNAME_KEY, resolvedUsername);
     await SecureStore.setItemAsync('remitchain_auth_method', loginMethod);
 
     const isMock = WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000");
@@ -325,7 +334,7 @@ class WalletService {
       this.activeWallet = {
         eoaAddress: ownerAddress,
         smartAccountAddress: mockSmartAccountAddress,
-        username,
+        username: resolvedUsername,
         isSimulated: true,
         isCloudSynced: loginMethod === 'google',
       };
@@ -368,7 +377,7 @@ class WalletService {
       this.activeWallet = {
         eoaAddress: ownerAddress,
         smartAccountAddress,
-        username,
+        username: resolvedUsername,
         isSimulated: false,
         isCloudSynced: loginMethod === 'google',
       };
@@ -389,7 +398,7 @@ class WalletService {
       this.activeWallet = {
         eoaAddress: ownerAddress,
         smartAccountAddress: mockSmartAccountAddress,
-        username,
+        username: resolvedUsername,
         isSimulated: true,
         isCloudSynced: loginMethod === 'google',
       };
