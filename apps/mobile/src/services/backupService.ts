@@ -93,6 +93,10 @@ class BackupService {
     const searchResponse = await fetch(searchUrl, {
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
+    if (!searchResponse.ok) {
+      const errText = await searchResponse.text().catch(() => '');
+      throw new Error(`Drive search failed (${searchResponse.status}): ${errText}`);
+    }
     const searchResult = await searchResponse.json();
     const existingFile = searchResult.files && searchResult.files[0];
 
@@ -123,7 +127,11 @@ class BackupService {
       body: multipartBody,
     });
 
-    return response.ok;
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`Drive upload failed (${response.status}): ${errText}`);
+    }
+    return true;
   }
 
   async downloadBackup(session: GoogleUserSession): Promise<string | null> {

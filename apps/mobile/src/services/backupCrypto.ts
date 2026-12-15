@@ -22,6 +22,10 @@ export function decryptBackup(payload: string, passphrase: string): string {
   const nonce = hexToBytes(parts[2]!);
   const ciphertext = hexToBytes(parts[3]!);
   const key = pbkdf2(sha256, utf8ToBytes(passphrase), salt, { c: PBKDF2_ITERATIONS, dkLen: 32 });
-  const plaintextBytes = gcm(key, nonce).decrypt(ciphertext);
-  return new TextDecoder().decode(plaintextBytes);
+  try {
+    const plaintextBytes = gcm(key, nonce).decrypt(ciphertext);
+    return new TextDecoder().decode(plaintextBytes);
+  } catch {
+    throw new Error('Incorrect recovery passphrase. Please check and try again.');
+  }
 }

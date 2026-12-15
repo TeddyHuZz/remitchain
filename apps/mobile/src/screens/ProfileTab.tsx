@@ -23,7 +23,8 @@ interface ProfileTabProps {
   onLogout: () => void;
 }
 
-const BACKUP_TIMESTAMP_KEY = 'remitchain_last_backup_at';
+const backupKeyForWallet = (address: string) =>
+  `remitchain_last_backup_${address.trim().toLowerCase().replace(/^0x/, '').slice(0, 16) || 'default'}`;
 
 function formatAddressShort(address: string): string {
   if (!address || address.length < 14) return address;
@@ -51,12 +52,13 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
   const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
 
   useEffect(() => {
-    SecureStore.getItemAsync(BACKUP_TIMESTAMP_KEY)
+    setLastBackupAt(null);
+    SecureStore.getItemAsync(backupKeyForWallet(wallet.smartAccountAddress))
       .then((val) => {
         if (val) setLastBackupAt(val);
       })
       .catch(() => {});
-  }, []);
+  }, [wallet.smartAccountAddress]);
 
   const handleBackupToDrive = async () => {
     if (backupPassphrase.trim().length < 8) {
@@ -71,7 +73,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
       const ok = await backupService.uploadBackup(session, encrypted);
       if (!ok) throw new Error('Drive upload failed.');
       const nowIso = new Date().toISOString();
-      await SecureStore.setItemAsync(BACKUP_TIMESTAMP_KEY, nowIso).catch(() => {});
+      await SecureStore.setItemAsync(backupKeyForWallet(wallet.smartAccountAddress), nowIso).catch(() => {});
       setLastBackupAt(nowIso);
       setShowBackupModal(false);
       setBackupPassphrase('');
@@ -107,7 +109,9 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
         </View>
         <View style={styles.identityInfo}>
           <Text style={styles.usernameText} numberOfLines={1}>@{wallet.username}</Text>
-          <Text style={styles.authMethodText}>Signed in with passkey</Text>
+          <Text style={styles.authMethodText}>
+            {wallet.isCloudSynced ? 'Signed in with Google' : 'Signed in with passkey'}
+          </Text>
           <View style={styles.identityPillsRow}>
             <View style={styles.activeAccountPill}>
               <Text style={styles.activeAccountPillText}>Smart account active</Text>
@@ -138,23 +142,27 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
               Last backed up <Text style={styles.backupDateBold}>{formatBackupDate(lastBackupAt)}</Text> to Google Drive, encrypted with your passphrase.
             </>
           ) : wallet.isCloudSynced ? (
-            'Your smart account key is synced and encrypted with your passphrase on Google Drive.'
+            'Your wallet is synced with your Google account. No manual backup required.'
           ) : (
             'Back up your smart account key to Google Drive, encrypted with your passphrase.'
           )}
         </Text>
 
-        <TouchableOpacity
-          style={styles.backupPrimaryBtn}
-          onPress={() => setShowBackupModal(true)}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.backupPrimaryBtnText}>Back up now</Text>
-        </TouchableOpacity>
+        {!wallet.isCloudSynced && (
+          <>
+            <TouchableOpacity
+              style={styles.backupPrimaryBtn}
+              onPress={() => setShowBackupModal(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.backupPrimaryBtnText}>Back up now</Text>
+            </TouchableOpacity>
 
-        <Text style={styles.backupFootnote}>
-          RemitChain can&apos;t recover your passphrase. Without it, a backup can&apos;t restore your wallet, so keep it somewhere safe.
-        </Text>
+            <Text style={styles.backupFootnote}>
+              RemitChain can&apos;t recover your passphrase. Without it, a backup can&apos;t restore your wallet, so keep it somewhere safe.
+            </Text>
+          </>
+        )}
       </View>
 
       <Text style={styles.sectionHeader}>Wallet addresses</Text>
