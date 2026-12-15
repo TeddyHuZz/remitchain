@@ -61,3 +61,134 @@ export function groupByDay<T extends TimedTx>(txs: T[], nowMs: number): { title:
 
 export const shortHex = (value: string) =>
   /^0x[0-9a-fA-F]{40,}$/.test(value) ? `${value.slice(0, 6)}…${value.slice(-4)}` : value;
+
+export interface RawOnChainTransfer {
+  id: string;
+  hash: string;
+  from: string;
+  to: string;
+  amountUsdc: number;
+  timestamp: string;
+  timeMs?: number;
+}
+
+export interface ClassifiedOnChainTx {
+  id: string;
+  type: TxType;
+  amount: string;
+  recipientOrSender: string;
+  timestamp: string;
+  status: 'success';
+  hash: string;
+  timeMs?: number;
+}
+
+export interface ClassifyOptions {
+  smartAccountAddress: string;
+  yieldVaultAddress?: string;
+  escrowAddress?: string;
+}
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+const normalizeAddress = (address?: string) => (address ?? '').trim().toLowerCase();
+
+const activeContract = (address?: string) => {
+  const normalized = normalizeAddress(address);
+  return normalized && normalized !== ZERO_ADDRESS ? normalized : '';
+};
+
+export function classifyOnChainTxs(
+  transfers: RawOnChainTransfer[],
+  options: ClassifyOptions
+): ClassifiedOnChainTx[] {
+  const account = normalizeAddress(options.smartAccountAddress);
+  const yieldVault = activeContract(options.yieldVaultAddress);
+  const escrow = activeContract(options.escrowAddress);
+
+  const byHash = new Map<string, RawOnChainTransfer[]>();
+  for (const transfer of transfers) {
+    const key = normalizeAddress(transfer.hash) || transfer.id;
+    const group = byHash.get(key);
+    if (group) group.push(transfer);
+    else byHash.set(key, [transfer]);
+  }
+
+  const result: ClassifiedOnChainTx[] = [];
+
+  for (const group of byHash.values()) {
+    const outgoing = group.filter((t) => normalizeAddress(t.from) === account);
+    const vaultDeposits = yieldVault
+      ? outgoing.filter((t) => normalizeAddress(t.to) === yieldVault)
+      : [];
+    const nonVaultOutgoing = yieldVault
+      ? outgoing.filter((t) => normalizeAddress(t.to) !== yieldVault)
+      : [];
+
+    if (vaultDeposits.length > 0 && nonVaultOutgoing.length > 0) {
+      const familyAmount = nonVaultOutgoing.reduce((sum, t) => sum + t.amountUsdc, 0);
+      const vaultAmount = vaultDeposits.reduce((sum, t) => sum + t.amountUsdc, 0);
+      const first = group[0];
+      result.push({
+        id: first.hash || first.id,
+        type: 'split',
+        amount: (familyAmount + vaultAmount).toFixed(2),
+        recipientOrSender: `Split: $${familyAmount.toFixed(2)} to ${shortHex(nonVaultOutgoing[0].to)}, $${vaultAmount.toFixed(2)} to Yield Vault`,
+        timestamp: first.timestamp,
+        status: 'success',
+        hash: first.hash,
+        timeMs: first.timeMs,
+      });
+
+      const splitIds = new Set([...vaultDeposits, ...nonVaultOutgoing].map((t) => t.id));
+      for (const t of group) {
+        if (!splitIds.has(t.id)) {
+          result.push({
+            id: t.id,
+            type: 'receive',
+            amount: t.amountUsdc.toFixed(2),
+            recipientOrSender: t.from,
+            timestamp: t.timestamp,
+            status: 'success',
+            hash: t.hash,
+            timeMs: t.timeMs,
+          });
+        }
+      }
+      continue;
+    }
+
+    for (const t of group) {
+      const from = normalizeAddress(t.from);
+      const to = normalizeAddress(t.to);
+      const isReceive = to === account && from !== account;
+
+      let type: TxType = isReceive ? 'receive' : 'send';
+      let recipientOrSender = isReceive ? t.from : t.to;
+
+      if (yieldVault && !isReceive && to === yieldVault) {
+        type = 'yield_deposit';
+        recipientOrSender = 'Yield Vault';
+      } else if (yieldVault && isReceive && from === yieldVault) {
+        type = 'yield_withdraw';
+        recipientOrSender = 'Yield Vault';
+      } else if (escrow && !isReceive && to === escrow) {
+        type = 'send';
+        recipientOrSender = 'Booth Escrow';
+      }
+
+      result.push({
+        id: t.id,
+        type,
+        amount: t.amountUsdc.toFixed(2),
+        recipientOrSender,
+        timestamp: t.timestamp,
+        status: 'success',
+        hash: t.hash,
+        timeMs: t.timeMs,
+      });
+    }
+  }
+
+  return result;
+}

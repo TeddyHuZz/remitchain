@@ -13,22 +13,11 @@ import {
   Platform,
 } from 'react-native';
 import { ArrowRight, Check, Copy, MagnifyingGlass, MapPin, SealCheck } from 'phosphor-react-native';
-import { createPublicClient, http, formatUnits } from 'viem';
-import { polygonAmoy } from 'viem/chains';
-import { BOOTH_REGISTRY_ABI } from '@repo/contracts-sdk';
-import { WEB3_CONFIG } from '../config/env';
 import { THEME } from '../config/theme';
 import { formatUsd } from '../services/formatUsd';
+import { BoothInfo, fetchRegisteredBooths } from '../services/boothService';
 
-export interface BoothInfo {
-  id: string;
-  name: string;
-  location: string;
-  coordinates?: string;
-  address: string;
-  collateralUsdc: number;
-  description: string;
-}
+export type { BoothInfo };
 
 interface BoothsTabProps {
   onSelectBooth: (boothAddress: string) => void;
@@ -44,133 +33,11 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
-  const loadBooths = async () => {
+  const loadBooths = async (forceRefresh = false) => {
     setLoading(true);
     setLoadError(false);
     try {
-      const publicClient = createPublicClient({
-        chain: polygonAmoy,
-        transport: http(WEB3_CONFIG.PUBLIC_RPC_URL)
-      });
-
-      const addresses = await publicClient.readContract({
-        address: WEB3_CONFIG.BOOTH_REGISTRY_ADDRESS as `0x${string}`,
-        abi: BOOTH_REGISTRY_ABI,
-        functionName: "getBoothAddresses"
-      });
-
-      const boothResults = await publicClient.multicall({
-        contracts: addresses.map((addr) => ({
-          address: WEB3_CONFIG.BOOTH_REGISTRY_ADDRESS as `0x${string}`,
-          abi: BOOTH_REGISTRY_ABI,
-          functionName: "booths" as const,
-          args: [addr] as const
-        }))
-      });
-
-      const fetchWithTimeout = async (url: string, timeoutMs = 6000) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-        try {
-          return await fetch(url, { signal: controller.signal });
-        } finally {
-          clearTimeout(timer);
-        }
-      };
-
-      const fetchIpfsMeta = async (ipfsHash: string) => {
-        const cid = ipfsHash.replace(/^ipfs:\/\//i, '').replace(/^\/?ipfs\//i, '').trim();
-        if (!cid) return null;
-        const customGateway = WEB3_CONFIG.PINATA_GATEWAY.replace(/\/$/, '').replace(/\/ipfs$/i, '');
-        const gateways = [
-          ...(customGateway ? [`${customGateway}/ipfs/${cid}`] : []),
-          `https://gateway.pinata.cloud/ipfs/${cid}`,
-          `https://ipfs.io/ipfs/${cid}`,
-          `https://dweb.link/ipfs/${cid}`,
-        ];
-        try {
-          return await Promise.any(
-            gateways.map(async (url) => {
-              const res = await fetchWithTimeout(url, 6000);
-              if (!res.ok) throw new Error('IPFS fetch failed');
-              return await res.json();
-            })
-          );
-        } catch {
-          return null;
-        }
-      };
-
-      const fetchPublicBoothMap = async (): Promise<
-        Record<string, { store_name?: string; physical_address?: string; coordinates?: string }>
-      > => {
-        if (!WEB3_CONFIG.API_URL) return {};
-        try {
-          const res = await fetchWithTimeout(`${WEB3_CONFIG.API_URL.replace(/\/$/, '')}/api/booths`, 5000);
-          if (!res.ok) return {};
-          const data = (await res.json()) as {
-            booths?: Array<{
-              wallet_address?: string;
-              store_name?: string;
-              physical_address?: string;
-              coordinates?: string;
-            }>;
-          };
-          const map: Record<string, { store_name?: string; physical_address?: string; coordinates?: string }> = {};
-          for (const row of data.booths || []) {
-            if (row.wallet_address) {
-              map[row.wallet_address.toLowerCase()] = row;
-            }
-          }
-          return map;
-        } catch {
-          return {};
-        }
-      };
-
-      const [publicBoothMap] = await Promise.all([fetchPublicBoothMap()]);
-
-      const approvedEntries = addresses
-        .map((addr, idx) => ({ addr, res: boothResults[idx] }))
-        .filter(
-          (entry): entry is { addr: `0x${string}`; res: { status: "success"; result: readonly [string, bigint, number, bigint] } } =>
-            entry.res?.status === "success" && entry.res.result[2] === 1
-        );
-
-      const settled = await Promise.allSettled(
-        approvedEntries.map(async ({ addr, res }): Promise<BoothInfo> => {
-          const [ipfsHash, collateralRaw] = res.result;
-          const dbFallback = publicBoothMap[addr.toLowerCase()];
-          let name = dbFallback?.store_name?.trim() || `Booth ${shortAddress(addr)}`;
-          let location = dbFallback?.physical_address?.trim() || 'Location details unavailable';
-          let coordinates = dbFallback?.coordinates?.trim() || '';
-          let description = '';
-
-          if (ipfsHash) {
-            const meta = await fetchIpfsMeta(ipfsHash);
-            if (meta) {
-              name = meta.storeName || meta.name || meta.boothName || name;
-              location = meta.address || meta.location || meta.physicalAddress || location;
-              coordinates = (typeof meta.coordinates === 'string' && meta.coordinates.trim()) || coordinates;
-              description = meta.description || '';
-            }
-          }
-
-          return {
-            id: addr,
-            name,
-            location,
-            coordinates: coordinates || undefined,
-            address: addr,
-            collateralUsdc: Number(formatUnits(collateralRaw, 6)),
-            description,
-          };
-        })
-      );
-
-      const list = settled
-        .filter((r): r is PromiseFulfilledResult<BoothInfo> => r.status === "fulfilled")
-        .map((r) => r.value);
+      const list = await fetchRegisteredBooths(forceRefresh);
       setBooths(list);
     } catch (e) {
       console.error("Failed to load booths from contract in mobile app", e);
@@ -186,7 +53,7 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadBooths();
+    await loadBooths(true);
     setRefreshing(false);
   };
 
@@ -300,7 +167,7 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
           <Text style={styles.emptyText}>Check your connection and try again</Text>
           <TouchableOpacity
             style={[styles.selectButton, styles.retryButton]}
-            onPress={loadBooths}
+            onPress={() => loadBooths(true)}
             activeOpacity={0.7}
             accessibilityRole="button"
           >

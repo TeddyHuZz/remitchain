@@ -520,18 +520,17 @@ class WalletService {
    * Performs an on-chain gasless batched USDC transaction split between two recipients
    */
   async simulateGaslessSplitTransfer(
-    recipientA: string,
-    recipientB: string,
+    familyRecipient: string,
     totalAmount: string,
-    pctA: number,
-    pctB: number,
+    pctFamily: number,
+    pctVault: number,
     onStatusChange?: (status: string) => void
   ): Promise<{ txHash: string; gasSaved: string }> {
     const isMock = this.activeWallet?.isSimulated ||
                    WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000");
 
-    const amountA = (parseFloat(totalAmount) * pctA) / 100;
-    const amountB = (parseFloat(totalAmount) * pctB) / 100;
+    const amountFamily = (parseFloat(totalAmount) * pctFamily) / 100;
+    const amountVault = (parseFloat(totalAmount) * pctVault) / 100;
 
     if (isMock) {
       onStatusChange?.("Preparing simulated batched transaction...");
@@ -552,42 +551,54 @@ class WalletService {
     }
 
     try {
-      if (!isAddress(recipientA) || !isAddress(recipientB)) {
-        throw new Error("Invalid recipient address.");
+      if (!isAddress(familyRecipient)) {
+        throw new Error("Invalid family recipient address.");
       }
-      const amountInUnitsA = parseUnits(amountA.toFixed(6), 6);
-      const amountInUnitsB = parseUnits(amountB.toFixed(6), 6);
+      const amountInUnitsFamily = parseUnits(amountFamily.toFixed(6), 6);
+      const amountInUnitsVault = parseUnits(amountVault.toFixed(6), 6);
 
       const kernelClient = await this.getKernelClient(onStatusChange);
 
-      onStatusChange?.("Encoding batched USDC transfer transactions...");
+      onStatusChange?.("Encoding family transfer + Yield Vault deposit batch...");
       const usdcTokenAddress = WEB3_CONFIG.USDC_ADDRESS as Hex;
+      const calls: Array<{ to: Hex; data: Hex }> = [];
 
-      const transferDataA = encodeFunctionData({
-        abi: ERC20_ABI,
-        functionName: 'transfer',
-        args: [recipientA as Hex, amountInUnitsA],
-      });
+      if (amountInUnitsFamily > 0n) {
+        calls.push({
+          to: usdcTokenAddress,
+          data: encodeFunctionData({
+            abi: ERC20_ABI,
+            functionName: 'transfer',
+            args: [familyRecipient as Hex, amountInUnitsFamily],
+          }),
+        });
+      }
 
-      const transferDataB = encodeFunctionData({
-        abi: ERC20_ABI,
-        functionName: 'transfer',
-        args: [recipientB as Hex, amountInUnitsB],
-      });
+      if (amountInUnitsVault > 0n) {
+        calls.push({
+          to: usdcTokenAddress,
+          data: encodeFunctionData({
+            abi: ERC20_ABI,
+            functionName: 'approve',
+            args: [this.YIELD_VAULT_ADDRESS, amountInUnitsVault],
+          }),
+        });
+        calls.push({
+          to: this.YIELD_VAULT_ADDRESS,
+          data: encodeFunctionData({
+            abi: this.YIELD_VAULT_ABI,
+            functionName: 'deposit',
+            args: [amountInUnitsVault],
+          }),
+        });
+      }
+
+      if (calls.length === 0) {
+        throw new Error("Split amount must be greater than zero.");
+      }
 
       onStatusChange?.("Signing and sending batched UserOperation...");
-      const txHash = await kernelClient.sendTransaction({
-        calls: [
-          {
-            to: usdcTokenAddress,
-            data: transferDataA,
-          },
-          {
-            to: usdcTokenAddress,
-            data: transferDataB,
-          },
-        ],
-      });
+      const txHash = await kernelClient.sendTransaction({ calls });
 
       return {
         txHash,

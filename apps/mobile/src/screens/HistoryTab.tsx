@@ -28,7 +28,9 @@ import { THEME } from '../config/theme';
 import { WEB3_CONFIG } from '../config/env';
 import { formatUsd } from '../services/formatUsd';
 import {
+  RawOnChainTransfer,
   TX_LABELS,
+  classifyOnChainTxs,
   groupByDay,
   isOutgoing,
   shortHex,
@@ -108,21 +110,25 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
         if (apiRes.ok) {
           const data = await apiRes.json();
           if (data.configured && Array.isArray(data.transactions)) {
-            const fromApi: TxItem[] = data.transactions.map((row: any) => {
-              const isReceive = String(row.to_address).toLowerCase() === smartAccountAddress.toLowerCase();
+            const rawTransfers: RawOnChainTransfer[] = data.transactions.map((row: any) => {
               const createdMs = row.created_at ? Date.parse(String(row.created_at)) : NaN;
               return {
                 id: String(row.id),
-                type: isReceive ? 'receive' : 'send',
-                amount: Number(row.amount_usdc ?? 0).toFixed(2),
-                recipientOrSender: isReceive ? row.from_address : row.to_address,
+                hash: String(row.tx_hash ?? ''),
+                from: String(row.from_address ?? ''),
+                to: String(row.to_address ?? ''),
+                amountUsdc: Number(row.amount_usdc ?? 0),
                 timestamp: row.block_number ? `Block #${row.block_number}` : 'Indexed',
-                status: 'success',
-                hash: row.tx_hash,
                 timeMs: Number.isFinite(createdMs) ? createdMs : undefined,
               };
             });
-            setOnChainTxs(fromApi);
+            setOnChainTxs(
+              classifyOnChainTxs(rawTransfers, {
+                smartAccountAddress,
+                yieldVaultAddress: WEB3_CONFIG.YIELD_VAULT_ADDRESS,
+                escrowAddress: WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS,
+              })
+            );
             return;
           }
         }
@@ -163,21 +169,29 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
         if (r.status === 'fulfilled') blockTimes.set(blockNumbers[i].toString(), Number(r.value.timestamp) * 1000);
       });
 
-      const toTx = (log: (typeof incoming)[number], type: 'receive' | 'send'): TxItem => ({
-        id: `${log.transactionHash}-${type === 'receive' ? 'in' : 'out'}-${log.logIndex}`,
-        type,
-        amount: Number(formatUnits(log.args.value ?? 0n, 6)).toFixed(2),
-        recipientOrSender: (type === 'receive' ? log.args.from : log.args.to) ?? 'Unknown',
-        timestamp: `Block #${log.blockNumber?.toString() ?? ''}`,
-        status: 'success',
+      const toRawTransfer = (log: (typeof incoming)[number], dir: 'in' | 'out'): RawOnChainTransfer => ({
+        id: `${log.transactionHash}-${dir}-${log.logIndex}`,
         hash: log.transactionHash ?? '',
+        from: log.args.from ?? 'Unknown',
+        to: log.args.to ?? 'Unknown',
+        amountUsdc: Number(formatUnits(log.args.value ?? 0n, 6)),
+        timestamp: `Block #${log.blockNumber?.toString() ?? ''}`,
         timeMs: log.blockNumber != null ? blockTimes.get(log.blockNumber.toString()) : undefined,
       });
 
-      setOnChainTxs([
-        ...incoming.map((log) => toTx(log, 'receive')),
-        ...outgoing.map((log) => toTx(log, 'send')),
-      ]);
+      setOnChainTxs(
+        classifyOnChainTxs(
+          [
+            ...incoming.map((log) => toRawTransfer(log, 'in')),
+            ...outgoing.map((log) => toRawTransfer(log, 'out')),
+          ],
+          {
+            smartAccountAddress,
+            yieldVaultAddress: WEB3_CONFIG.YIELD_VAULT_ADDRESS,
+            escrowAddress: WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS,
+          }
+        )
+      );
     } catch (e) {
       console.warn("Failed to fetch on-chain Transfer logs:", e);
     } finally {

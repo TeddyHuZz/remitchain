@@ -43,7 +43,8 @@ import { AppAlert } from '../components/AppAlert';
 import { registerPushToken } from '../services/pushService';
 import { fetchDailyIdrRate, formatIdr, DailyIdrRate } from '../services/fxService';
 import { walletService, WalletState } from '../services/walletService';
-import BoothsTab, { BoothInfo } from './BoothsTab';
+import BoothsTab from './BoothsTab';
+import { BoothInfo, fetchRegisteredBooths, getCachedBooths } from '../services/boothService';
 import HistoryTab, { TxItem } from './HistoryTab';
 import { loadStoredTxs, saveStoredTxs } from '../services/txStorage';
 import ProfileTab from './ProfileTab';
@@ -69,8 +70,12 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
   const [isSplit, setIsSplit] = useState(false);
   const [isCashOut, setIsCashOut] = useState(false);
   const [pickupCode, setPickupCode] = useState('');
-  const [savingsRecipient, setSavingsRecipient] = useState('');
   const [splitRatio, setSplitRatio] = useState(80);
+  const [booths, setBooths] = useState<BoothInfo[]>(() => getCachedBooths());
+  const [boothsLoading, setBoothsLoading] = useState(false);
+  const [showBoothPicker, setShowBoothPicker] = useState(false);
+  const [boothSearch, setBoothSearch] = useState('');
+  const [manualBoothInput, setManualBoothInput] = useState(false);
 
   const [recentTx, setRecentTx] = useState<{
     hash: string;
@@ -142,6 +147,23 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     const targetAddr = wallet.isSimulated ? wallet.eoaAddress : wallet.smartAccountAddress;
     registerPushToken(targetAddr, (msg) => walletService.signMessage(msg)).catch(() => {});
   }, [wallet.smartAccountAddress, wallet.eoaAddress, wallet.isSimulated]);
+
+  useEffect(() => {
+    if (!showTransferModal || !isCashOut || booths.length > 0) return;
+    let active = true;
+    setBoothsLoading(true);
+    fetchRegisteredBooths()
+      .then((list) => {
+        if (active) setBooths(list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setBoothsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showTransferModal, isCashOut, booths.length]);
 
   const loadStoredData = async () => {
     try {
@@ -288,6 +310,8 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     setRecipient(boothAddress);
     setIsSplit(false);
     setIsCashOut(true);
+    setManualBoothInput(false);
+    setShowBoothPicker(false);
     setPickupCode(generatedCode);
     setActiveTab('dashboard');
     setShowTransferModal(true);
@@ -333,11 +357,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       return;
     }
     if (!isAddress(recipient.trim())) {
-      AppAlert.alert("Error", "Please enter a valid 0x recipient address.");
-      return;
-    }
-    if (isSplit && !isAddress(savingsRecipient.trim())) {
-      AppAlert.alert("Error", "Please enter a valid 0x savings address.");
+      AppAlert.alert("Error", isCashOut ? "Please select a valid booth." : "Please enter a valid 0x recipient address.");
       return;
     }
     if (isCashOut && !pickupCode.trim()) {
@@ -360,7 +380,6 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
 
         result = await walletService.simulateGaslessSplitTransfer(
           recipient.trim(),
-          savingsRecipient.trim(),
           amount.trim(),
           pctFamily,
           pctSavings,
@@ -371,7 +390,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           id: Date.now().toString(),
           type: 'split',
           amount: amount.trim(),
-          recipientOrSender: `Split: $${amountFamily} to Family, $${amountSavings} to Savings`,
+          recipientOrSender: `Split: $${amountFamily} to Family, $${amountSavings} to Yield Vault`,
           timestamp: new Date().toLocaleString([], {
             month: 'short',
             day: 'numeric',
@@ -391,7 +410,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           recipient: recipient.trim(),
           isSplit: true,
           splitRatio: pctFamily,
-          recipientSavings: savingsRecipient.trim(),
+          recipientSavings: `Your Yield Vault (${(yieldSummary.apyBps / 100).toFixed(2)}% APY)`,
           amountFamily,
           amountSavings,
           estimatedIdr: fxRate
@@ -495,7 +514,6 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
       setShowTransferModal(false);
       setShowReceiptModal(true);
       setRecipient('');
-      setSavingsRecipient('');
       setAmount('');
       await fetchBalance();
     } catch (e: any) {
@@ -978,7 +996,10 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
               </View>
               <TouchableOpacity
                 style={styles.sheetCloseBtn}
-                onPress={() => setShowTransferModal(false)}
+                onPress={() => {
+                  setShowBoothPicker(false);
+                  setShowTransferModal(false);
+                }}
                 activeOpacity={0.7}
               >
                 <X size={18} weight="bold" color={THEME.textSecondary} />
@@ -988,7 +1009,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
             <View style={styles.splitToggleContainer}>
               <TouchableOpacity
                 style={[styles.splitToggleButton, !isSplit && !isCashOut && styles.splitToggleButtonActive]}
-                onPress={() => { setIsSplit(false); setIsCashOut(false); }}
+                onPress={() => { setIsSplit(false); setIsCashOut(false); setShowBoothPicker(false); }}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.splitToggleText, !isSplit && !isCashOut && styles.splitToggleTextActive]}>
@@ -997,7 +1018,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.splitToggleButton, isSplit && styles.splitToggleButtonActive]}
-                onPress={() => { setIsSplit(true); setIsCashOut(false); }}
+                onPress={() => { setIsSplit(true); setIsCashOut(false); setShowBoothPicker(false); }}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.splitToggleText, isSplit && styles.splitToggleTextActive]}>
@@ -1009,6 +1030,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                 onPress={() => {
                   setIsSplit(false);
                   setIsCashOut(true);
+                  setShowBoothPicker(false);
                   if (!pickupCode) setPickupCode(generatePickupCode());
                 }}
                 activeOpacity={0.7}
@@ -1025,18 +1047,177 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                   <ActivityIndicator size="small" color="#2563EB" />
                   <Text style={styles.progressText}>{txProgress}</Text>
                 </View>
+              ) : isCashOut && showBoothPicker ? (
+                <View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                    <Text style={{ color: THEME.textPrimary, fontFamily: THEME.fontSansSemiBold, fontSize: 15 }}>
+                      Select Cash-Out Booth
+                    </Text>
+                    <TouchableOpacity onPress={() => setShowBoothPicker(false)} activeOpacity={0.7}>
+                      <Text style={{ color: THEME.accentPrimaryHover, fontFamily: THEME.fontSansSemiBold, fontSize: 13 }}>
+                        Back
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Search booth name or location..."
+                    placeholderTextColor="#64748B"
+                    value={boothSearch}
+                    onChangeText={setBoothSearch}
+                  />
+
+                  {boothsLoading ? (
+                    <View style={{ paddingVertical: 28, alignItems: 'center' }}>
+                      <ActivityIndicator size="small" color={THEME.accentPrimaryHover} />
+                      <Text style={{ color: THEME.textSecondary, marginTop: 8, fontSize: 13 }}>Loading booths...</Text>
+                    </View>
+                  ) : (
+                    (() => {
+                      const q = boothSearch.trim().toLowerCase();
+                      const filtered = booths.filter(
+                        (b) =>
+                          !q ||
+                          b.name.toLowerCase().includes(q) ||
+                          b.location.toLowerCase().includes(q) ||
+                          b.address.toLowerCase().includes(q)
+                      );
+                      if (filtered.length === 0) {
+                        return (
+                          <Text style={{ color: THEME.textSecondary, textAlign: 'center', paddingVertical: 24, fontSize: 13 }}>
+                            No approved booths found.
+                          </Text>
+                        );
+                      }
+                      return filtered.map((b) => {
+                        const isSelected = recipient.trim().toLowerCase() === b.address.toLowerCase();
+                        return (
+                          <TouchableOpacity
+                            key={b.id}
+                            onPress={() => {
+                              Haptics.selectionAsync().catch(() => {});
+                              setRecipient(b.address);
+                              setShowBoothPicker(false);
+                              setBoothSearch('');
+                            }}
+                            activeOpacity={0.75}
+                            style={{
+                              backgroundColor: THEME.bgElevated,
+                              borderRadius: 12,
+                              borderWidth: 1,
+                              borderColor: isSelected ? THEME.accentPrimaryHover : THEME.borderSubtle,
+                              padding: 12,
+                              marginBottom: 8,
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text style={{ color: THEME.textPrimary, fontFamily: THEME.fontSansSemiBold, fontSize: 14, flex: 1 }} numberOfLines={1}>
+                                {b.name}
+                              </Text>
+                              <Text style={{ color: THEME.accentMint, fontFamily: THEME.fontMonoSemiBold, fontSize: 12 }}>
+                                ${b.collateralUsdc.toLocaleString('en-US', { maximumFractionDigits: 0 })} liq
+                              </Text>
+                            </View>
+                            <Text style={{ color: THEME.textSecondary, fontSize: 12, marginTop: 2 }} numberOfLines={1}>
+                              {b.location}
+                            </Text>
+                            <Text style={{ color: THEME.textMuted, fontFamily: THEME.fontMono, fontSize: 11, marginTop: 4 }}>
+                              {b.address.slice(0, 10)}...{b.address.slice(-6)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      });
+                    })()
+                  )}
+                </View>
               ) : (
                 <View>
                   {!isSplit ? (
                     <View>
-                      <TextInput
-                        style={styles.input}
-                        placeholder={isCashOut ? "Approved Booth Address (0x...)" : "Recipient Smart Wallet Address"}
-                        placeholderTextColor="#64748B"
-                        value={recipient}
-                        onChangeText={setRecipient}
-                        autoCapitalize="none"
-                      />
+                      {isCashOut && !manualBoothInput ? (
+                        (() => {
+                          const selectedBooth = booths.find(
+                            (b) => b.address.toLowerCase() === recipient.trim().toLowerCase()
+                          );
+                          return (
+                            <View style={{ marginBottom: 10 }}>
+                              <TouchableOpacity
+                                style={[
+                                  styles.input,
+                                  {
+                                    marginBottom: 4,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                  },
+                                ]}
+                                onPress={() => {
+                                  Haptics.selectionAsync().catch(() => {});
+                                  setShowBoothPicker(true);
+                                }}
+                                activeOpacity={0.75}
+                              >
+                                <View style={{ flex: 1, paddingRight: 8 }}>
+                                  <Text
+                                    style={{
+                                      color: recipient ? THEME.textPrimary : '#64748B',
+                                      fontFamily: recipient ? THEME.fontSansSemiBold : THEME.fontSans,
+                                      fontSize: 14,
+                                    }}
+                                    numberOfLines={1}
+                                  >
+                                    {selectedBooth
+                                      ? selectedBooth.name
+                                      : recipient
+                                      ? `${recipient.slice(0, 10)}...${recipient.slice(-6)}`
+                                      : 'Select a cash-out booth'}
+                                  </Text>
+                                  {selectedBooth && (
+                                    <Text style={{ color: THEME.textSecondary, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                                      {selectedBooth.location}
+                                    </Text>
+                                  )}
+                                </View>
+                                <Text style={{ color: THEME.accentPrimaryHover, fontFamily: THEME.fontSansSemiBold, fontSize: 12 }}>
+                                  {recipient ? 'Change' : 'Choose'}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => setManualBoothInput(true)}
+                                activeOpacity={0.7}
+                                style={{ alignSelf: 'flex-end', paddingVertical: 2 }}
+                              >
+                                <Text style={{ color: THEME.textSecondary, fontSize: 11 }}>
+                                  Enter address manually
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          );
+                        })()
+                      ) : (
+                        <View>
+                          <TextInput
+                            style={styles.input}
+                            placeholder={isCashOut ? "Approved Booth Address (0x...)" : "Recipient Smart Wallet Address"}
+                            placeholderTextColor="#64748B"
+                            value={recipient}
+                            onChangeText={setRecipient}
+                            autoCapitalize="none"
+                          />
+                          {isCashOut && (
+                            <TouchableOpacity
+                              onPress={() => setManualBoothInput(false)}
+                              activeOpacity={0.7}
+                              style={{ alignSelf: 'flex-end', marginTop: -6, marginBottom: 8 }}
+                            >
+                              <Text style={{ color: THEME.accentPrimaryHover, fontSize: 11 }}>
+                                Choose from booth list
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
                       {isCashOut && (
                         <View
                           style={[
@@ -1081,14 +1262,29 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
                         onChangeText={setRecipient}
                         autoCapitalize="none"
                       />
-                      <TextInput
-                        style={styles.input}
-                        placeholder="Savings Recipient Address (e.g. your MetaMask)"
-                        placeholderTextColor="#64748B"
-                        value={savingsRecipient}
-                        onChangeText={setSavingsRecipient}
-                        autoCapitalize="none"
-                      />
+                      <View
+                        style={[
+                          styles.input,
+                          {
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            backgroundColor: THEME.bgElevated,
+                          },
+                        ]}
+                      >
+                        <View>
+                          <Text style={{ color: THEME.textPrimary, fontFamily: THEME.fontSansSemiBold, fontSize: 13 }}>
+                            Your Yield Vault
+                          </Text>
+                          <Text style={{ color: THEME.textSecondary, fontSize: 11, marginTop: 2 }}>
+                            Auto-saved in the same gasless transaction
+                          </Text>
+                        </View>
+                        <Text style={{ color: THEME.accentMint, fontFamily: THEME.fontMonoSemiBold, fontSize: 12 }}>
+                          {(yieldSummary.apyBps / 100).toFixed(2)}% APY
+                        </Text>
+                      </View>
 
                       <Text style={styles.ratioSectionLabel}>Choose Split Ratio</Text>
                       <View style={styles.ratioContainer}>
