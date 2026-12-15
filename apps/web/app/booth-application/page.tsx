@@ -55,6 +55,8 @@ export default function BoothApplication() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [coordinates, setCoordinates] = useState("");
+  const [suggestedCoords, setSuggestedCoords] = useState<{ coords: string; label: string } | null>(null);
+  const [isGeocoding, setIsGeocoding] = useState(false);
   const [collateral, setCollateral] = useState("");
   const [description, setDescription] = useState("");
 
@@ -364,6 +366,78 @@ export default function BoothApplication() {
       setFormError(e?.shortMessage || e?.message || "Failed to claim MockUSDC.");
     } finally {
       setIsClaimingFaucet(false);
+    }
+  };
+
+  const lookupCoordinatesFromAddress = useCallback(async (queryText: string, signal?: AbortSignal) => {
+    const trimmed = queryText.trim();
+    if (trimmed.length < 6) return null;
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(trimmed)}`,
+      { signal, headers: { Accept: "application/json" } }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as Array<{ lat?: string; lon?: string; display_name?: string }>;
+    const first = data[0];
+    if (!first?.lat || !first?.lon) return null;
+    const latNum = Number(first.lat);
+    const lonNum = Number(first.lon);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return null;
+    return {
+      coords: `${latNum.toFixed(4)}, ${lonNum.toFixed(4)}`,
+      label: first.display_name || trimmed,
+    };
+  }, []);
+
+  useEffect(() => {
+    const trimmed = address.trim();
+    if (trimmed.length < 8) {
+      setSuggestedCoords(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsGeocoding(true);
+      try {
+        const match = await lookupCoordinatesFromAddress(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setSuggestedCoords(match);
+          if (match && !coordinates.trim()) {
+            setCoordinates(match.coords);
+          }
+        }
+      } catch {
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsGeocoding(false);
+        }
+      }
+    }, 800);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [address, lookupCoordinatesFromAddress]);
+
+  const handleFindFromAddress = async () => {
+    if (address.trim().length < 6) {
+      toast.error("Enter a physical store address first.");
+      return;
+    }
+    setIsGeocoding(true);
+    try {
+      const match = await lookupCoordinatesFromAddress(address);
+      if (!match) {
+        toast.error("Could not find coordinates for that address.");
+        return;
+      }
+      setSuggestedCoords(match);
+      setCoordinates(match.coords);
+      toast.success("Coordinates suggested from address");
+    } catch {
+      toast.error("Address lookup failed.");
+    } finally {
+      setIsGeocoding(false);
     }
   };
 
@@ -1069,7 +1143,11 @@ export default function BoothApplication() {
                               key={order.id}
                               type="button"
                               className={`${styles.orderItem} ${isMatched ? styles.orderItemMatched : ""}`}
-                              onClick={() => setOrderIdInput(String(order.id))}
+                              onClick={() => {
+                                setOrderIdInput(String(order.id));
+                                setPayoutAmountInput(order.amountUsdc.toFixed(2));
+                                setShowVerifyModal(true);
+                              }}
                             >
                               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
                                 <strong style={{ fontSize: 14, color: "var(--foreground)" }}>Order #{order.id}</strong>
@@ -1212,9 +1290,25 @@ export default function BoothApplication() {
                       </div>
 
                       <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "14px" }}>
-                        <div>
-                          <span style={{ color: "var(--text-description)", display: "block", fontSize: "11px" }}>Transaction pickup code</span>
-                          <strong className="tabular-nums" style={{ fontSize: "14px", color: "var(--primary-hover)" }}>{verificationCode}</strong>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                          <label htmlFor="modalPickupCode" style={{ color: "var(--text-description)", fontSize: "11px" }}>Transaction pickup code</label>
+                          <input
+                            id="modalPickupCode"
+                            type="text"
+                            value={verificationCode}
+                            onChange={(e) => setVerificationCode(e.target.value.toUpperCase())}
+                            style={{
+                              backgroundColor: "rgba(255, 255, 255, 0.05)",
+                              border: "1px solid var(--card-border)",
+                              borderRadius: "8px",
+                              padding: "10px",
+                              color: "var(--primary-hover)",
+                              fontFamily: "var(--font-mono)",
+                              fontSize: "14px",
+                              outline: "none"
+                            }}
+                            placeholder="REMIT-XXXXXXXX"
+                          />
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -1496,24 +1590,42 @@ export default function BoothApplication() {
                   </div>
                 </div>
 
-                <div className={styles.formField}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <label className={styles.fieldLabel}>Geographical Coordinates (Latitude, Longitude)</label>
-                    <button
-                      type="button"
-                      onClick={handleUseCurrentLocation}
-                      style={{
-                        background: "transparent",
-                        border: "none",
-                        color: "var(--primary-hover)",
-                        fontSize: 12,
-                        fontWeight: 500,
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      Use current location
-                    </button>
+                <div className={styles.formField} style={{ gridColumn: "span 2" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <label className={styles.fieldLabel}>Coordinates (Latitude, Longitude)</label>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <button
+                        type="button"
+                        onClick={handleFindFromAddress}
+                        disabled={isGeocoding}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "var(--accent-emerald)",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        {isGeocoding ? "Looking up…" : "Find from address"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleUseCurrentLocation}
+                        style={{
+                          background: "transparent",
+                          border: "none",
+                          color: "var(--primary-hover)",
+                          fontSize: 12,
+                          fontWeight: 500,
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
+                      >
+                        Use current location
+                      </button>
+                    </div>
                   </div>
                   <div className={styles.inputIconWrapper}>
                     <MapPin size={14} className={styles.inputIcon} />
@@ -1527,6 +1639,24 @@ export default function BoothApplication() {
                       disabled={isSubmitting}
                     />
                   </div>
+                  {suggestedCoords && suggestedCoords.coords !== coordinates.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setCoordinates(suggestedCoords.coords)}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--accent-emerald)",
+                        fontSize: 12,
+                        textAlign: "left",
+                        cursor: "pointer",
+                        padding: 0,
+                        marginTop: 4,
+                      }}
+                    >
+                      Use suggested: {suggestedCoords.coords}
+                    </button>
+                  )}
                 </div>
 
                 <div className={styles.formField} style={{ gridColumn: "span 2" }}>
