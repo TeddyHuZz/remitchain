@@ -5,10 +5,17 @@ import { THEME } from '../config/theme';
 
 type AlertTone = 'success' | 'error' | 'info';
 
+export interface AlertButton {
+  text: string;
+  style?: 'default' | 'cancel' | 'destructive';
+  onPress?: () => void;
+}
+
 interface AlertPayload {
   title: string;
   message?: string;
   tone: AlertTone;
+  buttons?: AlertButton[];
 }
 
 type Listener = (payload: AlertPayload) => void;
@@ -25,8 +32,8 @@ function inferTone(title: string): AlertTone {
 }
 
 export const AppAlert = {
-  alert(title: string, message?: string) {
-    listener?.({ title, message, tone: inferTone(title) });
+  alert(title: string, message?: string, buttons?: AlertButton[]) {
+    listener?.({ title, message, tone: inferTone(title), buttons });
   },
 };
 
@@ -51,6 +58,12 @@ export function AppAlertHost() {
   const meta = TONE_META[payload.tone];
   const Icon =
     payload.tone === 'success' ? CheckCircle : payload.tone === 'error' ? WarningCircle : Info;
+  const buttons = payload.buttons?.length ? payload.buttons : [{ text: 'OK' as const }];
+
+  const handlePress = (btn: AlertButton) => {
+    setPayload(null);
+    btn.onPress?.();
+  };
 
   return (
     <Modal transparent visible animationType="fade" onRequestClose={() => setPayload(null)}>
@@ -61,9 +74,30 @@ export function AppAlertHost() {
           </View>
           <Text style={styles.title}>{payload.title}</Text>
           {!!payload.message && <Text style={styles.message}>{payload.message}</Text>}
-          <TouchableOpacity style={styles.button} activeOpacity={0.85} onPress={() => setPayload(null)}>
-            <Text style={styles.buttonText}>OK</Text>
-          </TouchableOpacity>
+          <View style={buttons.length > 1 ? styles.buttonRow : styles.buttonSingle}>
+            {buttons.map((btn, idx) => (
+              <TouchableOpacity
+                key={`${btn.text}-${idx}`}
+                style={[
+                  styles.button,
+                  buttons.length > 1 && styles.buttonFlex,
+                  btn.style === 'cancel' && styles.buttonCancel,
+                  btn.style === 'destructive' && styles.buttonDestructive,
+                ]}
+                activeOpacity={0.85}
+                onPress={() => handlePress(btn)}
+              >
+                <Text
+                  style={[
+                    styles.buttonText,
+                    btn.style === 'cancel' && styles.buttonCancelText,
+                  ]}
+                >
+                  {btn.text}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </Pressable>
       </Pressable>
     </Modal>
@@ -111,6 +145,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 20,
   },
+  buttonSingle: {
+    width: '100%',
+  },
+  buttonRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 10,
+  },
   button: {
     width: '100%',
     backgroundColor: THEME.accentPrimary,
@@ -118,9 +160,24 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     alignItems: 'center',
   },
+  buttonFlex: {
+    flex: 1,
+    width: undefined,
+  },
+  buttonCancel: {
+    backgroundColor: THEME.bgElevated,
+    borderWidth: 1,
+    borderColor: THEME.borderActive,
+  },
+  buttonDestructive: {
+    backgroundColor: THEME.accentDanger,
+  },
   buttonText: {
     fontFamily: THEME.fontSansSemiBold,
     fontSize: 15,
     color: THEME.textPrimary,
+  },
+  buttonCancelText: {
+    color: THEME.textSecondary,
   },
 });

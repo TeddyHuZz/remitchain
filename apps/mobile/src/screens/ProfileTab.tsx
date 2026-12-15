@@ -93,6 +93,19 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  const handleConfirmSignOut = () => {
+    AppAlert.alert(
+      'Sign out?',
+      wallet.isCloudSynced
+        ? 'You can sign back in anytime with your Google account.'
+        : 'Make sure your wallet is backed up before signing out.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign Out', style: 'destructive', onPress: onLogout },
+      ]
+    );
+  };
+
   const isBackedUp = wallet.isCloudSynced || Boolean(lastBackupAt);
 
   return (
@@ -257,7 +270,7 @@ export default function ProfileTab({ wallet, onLogout }: ProfileTabProps) {
         <Text style={styles.signOutSub}>
           Signing out clears this phone&apos;s wallet session. Make sure your backup is up to date first.
         </Text>
-        <TouchableOpacity style={styles.signOutBtn} onPress={onLogout} activeOpacity={0.8}>
+        <TouchableOpacity style={styles.signOutBtn} onPress={handleConfirmSignOut} activeOpacity={0.8}>
           <Text style={styles.signOutBtnText}>Sign out of RemitChain</Text>
         </TouchableOpacity>
       </View>

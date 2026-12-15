@@ -89,6 +89,7 @@ export default function App() {
     await walletService.clearWallet();
     setWallet(null);
     setScreen('auth');
+    AppAlert.alert('Signed Out', 'You have been signed out safely.');
   };
 
   return (
