@@ -44,6 +44,7 @@ class WalletService {
   private web3auth: any = null;
   private cachedKernelClient: any = null;
   private cachedKernelOwner: string | null = null;
+  private sessionPrivateKey: Hex | null = null;
 
   private async getKernelClient(onStatusChange?: (status: string) => void) {
     onStatusChange?.("Retrieving device credentials...");
@@ -152,12 +153,13 @@ class WalletService {
     const authOptions = await this.getAuthOptions('Verify your identity to unlock your secure vault key');
     if (username) {
       const vaultKey = this.getUserVaultKey(username);
-      let privKey = await SecureStore.getItemAsync(vaultKey, authOptions);
+      let privKey = await SecureStore.getItemAsync(vaultKey);
       if (!privKey) {
         privKey = generatePrivateKey();
-        await SecureStore.setItemAsync(vaultKey, privKey, authOptions);
+        await SecureStore.setItemAsync(vaultKey, privKey);
       }
       await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privKey, authOptions);
+      this.sessionPrivateKey = privKey as Hex;
       return privKey as Hex;
     }
     let privKey = await SecureStore.getItemAsync(EOA_PRIVATE_KEY_KEY, authOptions);
@@ -165,12 +167,16 @@ class WalletService {
       privKey = generatePrivateKey();
       await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privKey, authOptions);
     }
+    this.sessionPrivateKey = privKey as Hex;
     return privKey as Hex;
   }
 
   async signMessage(message: string): Promise<Hex> {
-    const authOptions = await this.getAuthOptions('Authorize action');
-    const privKey = await SecureStore.getItemAsync(EOA_PRIVATE_KEY_KEY, authOptions);
+    let privKey: string | null = this.sessionPrivateKey;
+    if (!privKey) {
+      const authOptions = await this.getAuthOptions('Authorize action');
+      privKey = await SecureStore.getItemAsync(EOA_PRIVATE_KEY_KEY, authOptions);
+    }
     if (!privKey) throw new Error('Owner private key not found in storage.');
     const account = privateKeyToAccount(privKey as Hex);
     return account.signMessage({ message });
@@ -185,8 +191,9 @@ class WalletService {
 
   async restoreWalletFromKey(username: string, privateKey: Hex): Promise<WalletState> {
     const authOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
-    await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey, authOptions);
+    await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey);
     await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, authOptions);
+    this.sessionPrivateKey = privateKey;
     await SecureStore.setItemAsync(USERNAME_KEY, username);
     await SecureStore.setItemAsync('remitchain_auth_method', 'google');
 
@@ -246,11 +253,11 @@ class WalletService {
     await SecureStore.deleteItemAsync(USERNAME_KEY);
     await SecureStore.deleteItemAsync('remitchain_auth_method');
     await SecureStore.deleteItemAsync(SMART_ADDRESS_KEY);
-    await SecureStore.deleteItemAsync('remitchain_custom_txs');
     await SecureStore.deleteItemAsync('remitchain_active_cashout');
     this.activeWallet = null;
     this.cachedKernelClient = null;
     this.cachedKernelOwner = null;
+    this.sessionPrivateKey = null;
   }
 
   /**
@@ -265,27 +272,7 @@ class WalletService {
     let privateKey: Hex;
 
     if (loginMethod === 'passkey') {
-      onProgress?.("Triggering biometric scan...");
-      try {
-        const hasHardware = await LocalAuthentication.hasHardwareAsync();
-        const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-
-        if (hasHardware && isEnrolled) {
-          const authResult = await LocalAuthentication.authenticateAsync({
-            promptMessage: 'Unlock or create your secure wallet key',
-            fallbackLabel: 'Use device passcode',
-          });
-          if (!authResult.success) {
-            throw new Error("Biometric scan was cancelled or failed.");
-          }
-        } else {
-          console.warn("Biometrics hardware not available or not enrolled, skipping prompt.");
-        }
-      } catch (err) {
-        console.warn("Biometric authentication error, proceeding with passcode/fallback:", err);
-      }
-
-      onProgress?.("Generating secure device keys...");
+      onProgress?.("Securing device keys with biometrics...");
       privateKey = await this.getOrCreatePrivateKey(username);
     } else {
       // Google Login via Web3Auth MPC
@@ -308,8 +295,9 @@ class WalletService {
         privateKey = result.signer.privateKey as Hex;
 
         const storeAuthOptions = await this.getAuthOptions('Secure your restored wallet with biometrics');
-        await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey, storeAuthOptions);
+        await SecureStore.setItemAsync(this.getUserVaultKey(username), privateKey);
         await SecureStore.setItemAsync(EOA_PRIVATE_KEY_KEY, privateKey, storeAuthOptions);
+        this.sessionPrivateKey = privateKey;
       } catch (err: any) {
         throw new Error(`Google login failed: ${err?.message || err}`);
       }
@@ -421,6 +409,7 @@ class WalletService {
       const privKey = await SecureStore.getItemAsync(EOA_PRIVATE_KEY_KEY, authOptions);
 
       if (username && privKey) {
+        this.sessionPrivateKey = privKey as Hex;
         const authMethod = await SecureStore.getItemAsync('remitchain_auth_method');
         const savedSmartAddr = await SecureStore.getItemAsync(SMART_ADDRESS_KEY);
         const ownerAccount = privateKeyToAccount(privKey as Hex);

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CheckCircle } from 'phosphor-react-native';
 import { THEME } from '../config/theme';
 import { walletService, WalletState } from '../services/walletService';
 
@@ -9,6 +10,28 @@ interface WalletSetupScreenProps {
   loginMethod: 'passkey' | 'google';
   onSetupSuccess: (walletState: WalletState) => void;
   onSetupError: (error: string) => void;
+}
+
+const SETUP_STEPS = [
+  'Deriving username and keys',
+  'Creating ZeroDev smart account (KERNEL_V3_1)',
+  'Enabling gas sponsorship',
+];
+
+function resolveStepIndex(status: string): number {
+  const lower = status.toLowerCase();
+  if (lower.includes('paymaster') || lower.includes('gasless')) {
+    return 2;
+  }
+  if (
+    lower.includes('kernel') ||
+    lower.includes('smart account') ||
+    lower.includes('polygon amoy') ||
+    lower.includes('deriving')
+  ) {
+    return 1;
+  }
+  return 0;
 }
 
 export default function WalletSetupScreen({
@@ -40,34 +63,51 @@ export default function WalletSetupScreen({
     };
   }, [username, loginMethod]);
 
-  const isGoogleAuthPhase =
-    loginMethod === 'google' &&
-    (status.includes('Web3Auth') || status.includes('Google') || status.includes('Initializing setup'));
+  const activeStep = resolveStepIndex(status);
+  const progressPercent = activeStep === 0 ? '34%' : activeStep === 1 ? '68%' : '100%';
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
-        <ActivityIndicator size="large" color="#3B82F6" style={styles.spinner} />
-        
-        <Text style={styles.title}>
-          {isGoogleAuthPhase ? 'Google Sign-In' : 'Securing Account'}
-        </Text>
-        <Text style={styles.subtitle}>
-          {isGoogleAuthPhase 
-            ? 'Launching secure login browser window...' 
-            : 'Creating your smart wallet on Polygon...'}
-        </Text>
+        <Text style={styles.brandTitle}>RemitChain</Text>
 
-        <View style={styles.statusBox}>
-          <Text style={styles.statusText}>{status}</Text>
-        </View>
+        <View style={styles.card}>
+          <Text style={styles.title}>Setting up your wallet</Text>
 
-        <View style={styles.infoBox}>
-          <Text style={styles.infoText}>
-            {isGoogleAuthPhase
-              ? 'Your private key will be generated securely inside a Web3Auth MPC node and linked to your social login.'
-              : 'This uses Account Abstraction to generate a smart contract-based wallet. You won\'t have to write down or manage a seed phrase.'}
-          </Text>
+          <View style={styles.stepsList}>
+            {SETUP_STEPS.map((label, idx) => {
+              const isDone = idx < activeStep;
+              const isCurrent = idx === activeStep;
+              return (
+                <View key={label} style={styles.stepRow}>
+                  <View style={styles.stepIconBox}>
+                    {isDone ? (
+                      <CheckCircle size={20} weight="fill" color={THEME.accentMint} />
+                    ) : isCurrent ? (
+                      <ActivityIndicator size="small" color={THEME.accentPrimaryHover} />
+                    ) : (
+                      <View style={styles.pendingCircle} />
+                    )}
+                  </View>
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      isDone && styles.stepLabelDone,
+                      isCurrent && styles.stepLabelActive,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: progressPercent }]} />
+          </View>
+
+          <Text style={styles.statusText}>{status || 'Please wait...'}</Text>
         </View>
       </View>
     </SafeAreaView>
@@ -82,48 +122,81 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 32,
+    paddingHorizontal: 24,
   },
-  spinner: {
-    marginBottom: 32,
-  },
-  title: {
-    fontSize: 24,
+  brandTitle: {
+    fontSize: 28,
     fontWeight: '600',
     color: THEME.textPrimary,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: THEME.textSecondary,
-    marginBottom: 32,
     textAlign: 'center',
+    marginBottom: 32,
   },
-  statusBox: {
+  card: {
     backgroundColor: THEME.bgSurface,
-    borderRadius: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: THEME.borderSubtle,
-    width: '100%',
-    alignItems: 'center',
-    marginBottom: 40,
+    padding: 24,
   },
-  statusText: {
-    color: THEME.accentPrimaryHover,
+  title: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: THEME.textPrimary,
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  stepsList: {
+    gap: 16,
+    marginBottom: 24,
+  },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  stepIconBox: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingCircle: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.5,
+    borderColor: THEME.borderActive,
+  },
+  stepLabel: {
+    flex: 1,
     fontSize: 14,
+    lineHeight: 20,
+    color: THEME.textMuted,
+  },
+  stepLabelDone: {
+    color: THEME.accentMint,
+  },
+  stepLabelActive: {
+    color: THEME.textPrimary,
     fontWeight: '500',
   },
-  infoBox: {
-    marginTop: 20,
-    paddingHorizontal: 16,
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: THEME.bgCanvas,
+    borderWidth: 1,
+    borderColor: THEME.borderSubtle,
+    overflow: 'hidden',
+    marginBottom: 14,
   },
-  infoText: {
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: THEME.accentPrimary,
+  },
+  statusText: {
     fontSize: 12,
-    color: THEME.textMuted,
+    color: THEME.textSecondary,
     textAlign: 'center',
-    lineHeight: 18,
   },
 });

@@ -24,7 +24,13 @@ class BackupService {
   }
 
   async authenticateGoogle(username: string): Promise<GoogleUserSession> {
-    const clientId = WEB3_CONFIG.GOOGLE_CLIENT_ID || '';
+    const rawClientId =
+      Platform.OS === 'android'
+        ? WEB3_CONFIG.GOOGLE_CLIENT_ID_ANDROID || WEB3_CONFIG.GOOGLE_CLIENT_ID
+        : Platform.OS === 'ios'
+        ? WEB3_CONFIG.GOOGLE_CLIENT_ID_IOS || WEB3_CONFIG.GOOGLE_CLIENT_ID
+        : WEB3_CONFIG.GOOGLE_CLIENT_ID;
+    const clientId = rawClientId.includes('.apps.googleusercontent.com') ? rawClientId : '';
 
     if (!clientId) {
       await new Promise((r) => setTimeout(r, 1000));

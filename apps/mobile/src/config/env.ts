@@ -17,6 +17,8 @@ export const WEB3_CONFIG = {
   WEB3AUTH_CONNECTION_ID: process.env.EXPO_PUBLIC_WEB3AUTH_CONNECTION_ID || "",
   WEB3AUTH_NETWORK: process.env.EXPO_PUBLIC_WEB3AUTH_NETWORK || "sapphire_devnet",
   GOOGLE_CLIENT_ID: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || "",
+  GOOGLE_CLIENT_ID_ANDROID: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID_ANDROID || "",
+  GOOGLE_CLIENT_ID_IOS: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID_IOS || "",
   
   // RPC configurations for ZeroDev v3 Multi-Chain API
   BUNDLER_URL: (projectId: string, chainId = 80002) => `https://rpc.zerodev.app/api/v3/${projectId}/chain/${chainId}?selfFunded=true`,
