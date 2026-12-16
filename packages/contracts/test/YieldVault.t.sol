@@ -76,4 +76,25 @@ contract YieldVaultTest is Test {
         vm.warp(block.timestamp + 182.5 days);
         assertEq(vault.interestOf(user), 75 * 10 ** 6);
     }
+
+    function test_RevertWhenInterestWouldDrainOtherUsersPrincipal() public {
+        YieldVault sharedVault = new YieldVault(address(usdc), 500);
+        address user2 = address(0x9999);
+        usdc.mint(user2, 1_000 * 10 ** 6);
+
+        vm.prank(user);
+        usdc.approve(address(sharedVault), type(uint256).max);
+        vm.prank(user2);
+        usdc.approve(address(sharedVault), type(uint256).max);
+
+        vm.prank(user);
+        sharedVault.deposit(1_000 * 10 ** 6);
+        vm.prank(user2);
+        sharedVault.deposit(1_000 * 10 ** 6);
+
+        vm.warp(block.timestamp + 365 days);
+        vm.prank(user);
+        vm.expectRevert("YieldVault: insufficient reserves");
+        sharedVault.withdraw(type(uint256).max);
+    }
 }

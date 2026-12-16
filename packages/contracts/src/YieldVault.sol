@@ -76,10 +76,16 @@ contract YieldVault is Ownable, ReentrancyGuard {
             totalDeposited -= principalDeducted;
         }
 
-        require(usdc.balanceOf(address(this)) >= amount, "YieldVault: insufficient reserves");
+        uint256 reserves = usdc.balanceOf(address(this));
+        require(reserves >= amount && reserves - amount >= totalDeposited, "YieldVault: insufficient reserves");
         usdc.safeTransfer(msg.sender, amount);
 
         emit Withdrawn(msg.sender, amount, interestPaid);
+    }
+
+    function fundReserves(uint256 amount) external nonReentrant {
+        require(amount > 0, "YieldVault: zero amount");
+        usdc.safeTransferFrom(msg.sender, address(this), amount);
     }
 
     function balanceOf(address user) external view returns (uint256) {
