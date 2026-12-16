@@ -57,6 +57,9 @@ interface DashboardScreenProps {
 
 type TabType = 'dashboard' | 'booths' | 'history' | 'yield' | 'profile';
 
+const cashOutKeyForWallet = (address: string) =>
+  `remitchain_active_cashout_${address.trim().toLowerCase().replace(/^0x/, '').slice(0, 16) || 'default'}`;
+
 export default function DashboardScreen({ wallet, onLogout }: DashboardScreenProps) {
   const [activeTab, setActiveTab] = useState<TabType>('dashboard');
   const [copied, setCopied] = useState(false);
@@ -144,8 +147,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
 
   useEffect(() => {
     fetchBalance();
-    const targetAddr = wallet.isSimulated ? wallet.eoaAddress : wallet.smartAccountAddress;
-    registerPushToken(targetAddr, (msg) => walletService.signMessage(msg)).catch(() => {});
+    registerPushToken(wallet.eoaAddress, (msg) => walletService.signMessage(msg)).catch(() => {});
   }, [wallet.smartAccountAddress, wallet.eoaAddress, wallet.isSimulated]);
 
   useEffect(() => {
@@ -169,13 +171,13 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
     try {
       const storedTxs = await loadStoredTxs<TxItem>(wallet.smartAccountAddress);
       setCustomTxs(storedTxs);
-      const storedCashOut = await SecureStore.getItemAsync('remitchain_active_cashout');
+      const storedCashOut = await SecureStore.getItemAsync(cashOutKeyForWallet(wallet.smartAccountAddress));
       if (storedCashOut) {
         const parsed = JSON.parse(storedCashOut);
         if (parsed && typeof parsed.expiresAt === 'number' && parsed.pickupCode) {
           setActiveCashOut(parsed);
         } else {
-          await SecureStore.deleteItemAsync('remitchain_active_cashout');
+          await SecureStore.deleteItemAsync(cashOutKeyForWallet(wallet.smartAccountAddress));
         }
       }
     } catch (e) {
@@ -201,7 +203,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
         if (onChainOrder) {
           if (onChainOrder.status !== 0) {
             setActiveCashOut(null);
-            await SecureStore.deleteItemAsync('remitchain_active_cashout').catch(() => {});
+            await SecureStore.deleteItemAsync(cashOutKeyForWallet(wallet.smartAccountAddress)).catch(() => {});
           } else {
             const updated = {
               ...activeCashOut,
@@ -209,7 +211,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
               expiresAt: onChainOrder.expiresAt || activeCashOut.expiresAt,
             };
             setActiveCashOut(updated);
-            await SecureStore.setItemAsync('remitchain_active_cashout', JSON.stringify(updated)).catch(() => {});
+            await SecureStore.setItemAsync(cashOutKeyForWallet(wallet.smartAccountAddress), JSON.stringify(updated)).catch(() => {});
           }
         }
       }
@@ -448,6 +450,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           ? computeIdrEstimate(parsedAmount, fxRate.rate, true).netIdr
           : undefined;
         const cashOutOrder = {
+          orderId: result.orderId,
           pickupCode: pickupCode.trim(),
           boothAddress: recipient.trim(),
           amountUsdc: amount.trim(),
@@ -456,7 +459,7 @@ export default function DashboardScreen({ wallet, onLogout }: DashboardScreenPro
           txHash: result.txHash,
         };
         setActiveCashOut(cashOutOrder);
-        SecureStore.setItemAsync('remitchain_active_cashout', JSON.stringify(cashOutOrder)).catch(() => {});
+        SecureStore.setItemAsync(cashOutKeyForWallet(wallet.smartAccountAddress), JSON.stringify(cashOutOrder)).catch(() => {});
 
         setRecentTx({
           hash: result.txHash,

@@ -2,6 +2,7 @@ import { createPublicClient, formatUnits, http } from 'viem';
 import { polygonAmoy } from 'viem/chains';
 import { BOOTH_REGISTRY_ABI } from '@repo/contracts-sdk';
 import { WEB3_CONFIG } from '../config/env';
+import { shortHex } from './txHistory';
 
 export interface BoothInfo {
   id: string;
@@ -15,8 +16,6 @@ export interface BoothInfo {
 
 let cachedBooths: BoothInfo[] | null = null;
 let inFlightPromise: Promise<BoothInfo[]> | null = null;
-
-const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 async function fetchWithTimeout(url: string, timeoutMs = 6000) {
   const controller = new AbortController();
@@ -125,7 +124,7 @@ export async function fetchRegisteredBooths(forceRefresh = false): Promise<Booth
       approvedEntries.map(async ({ addr, res }): Promise<BoothInfo> => {
         const [ipfsHash, collateralRaw] = res.result;
         const dbFallback = publicBoothMap[addr.toLowerCase()];
-        let name = dbFallback?.store_name?.trim() || `Booth ${shortAddress(addr)}`;
+        let name = dbFallback?.store_name?.trim() || `Booth ${shortHex(addr)}`;
         let location = dbFallback?.physical_address?.trim() || 'Location details unavailable';
         let coordinates = dbFallback?.coordinates?.trim() || '';
         let description = '';

@@ -253,7 +253,6 @@ class WalletService {
     await SecureStore.deleteItemAsync(USERNAME_KEY);
     await SecureStore.deleteItemAsync('remitchain_auth_method');
     await SecureStore.deleteItemAsync(SMART_ADDRESS_KEY);
-    await SecureStore.deleteItemAsync('remitchain_active_cashout');
     this.activeWallet = null;
     this.cachedKernelClient = null;
     this.cachedKernelOwner = null;
@@ -650,7 +649,7 @@ class WalletService {
     pickupCode: string,
     ttlSeconds = 86400,
     onStatusChange?: (status: string) => void
-  ): Promise<{ txHash: string; gasSaved: string }> {
+  ): Promise<{ txHash: string; gasSaved: string; orderId?: number }> {
     const isMock = this.activeWallet?.isSimulated ||
                    WEB3_CONFIG.ZERODEV_PROJECT_ID.startsWith("00000000") ||
                    WEB3_CONFIG.REMITTANCE_ESCROW_ADDRESS === "0x0000000000000000000000000000000000000000";
@@ -701,7 +700,23 @@ class WalletService {
       ],
     });
 
-    return { txHash, gasSaved: "0.022 POL (~$0.03 USD)" };
+    let orderId: number | undefined;
+    try {
+      const publicClient = createPublicClient({
+        chain: polygonAmoy,
+        transport: http(WEB3_CONFIG.PUBLIC_RPC_URL),
+      });
+      const receipt = await publicClient.getTransactionReceipt({ hash: txHash as Hex });
+      const createdTopic = keccak256(toBytes('OrderCreated(uint256,address,address,uint256,uint256)')).toLowerCase();
+      const matchLog = receipt.logs.find(
+        (l) => l.address.toLowerCase() === escrowAddress.toLowerCase() && l.topics[0]?.toLowerCase() === createdTopic && l.topics[1]
+      );
+      if (matchLog?.topics[1]) {
+        orderId = Number(BigInt(matchLog.topics[1]));
+      }
+    } catch {}
+
+    return { txHash, gasSaved: "0.022 POL (~$0.03 USD)", orderId };
   }
 
   async getActiveCashOutOrder(

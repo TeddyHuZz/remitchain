@@ -139,25 +139,44 @@ export default function HistoryTab({ customTxs, smartAccountAddress, isSimulated
         transport: http(WEB3_CONFIG.PUBLIC_RPC_URL),
       });
       const latestBlock = await publicClient.getBlockNumber();
-      const fromBlock = latestBlock > 50000n ? latestBlock - 50000n : 0n;
+      const totalWindow = 10000n;
+      const chunkSize = 2000n;
+      const startBlock = latestBlock > totalWindow ? latestBlock - totalWindow : 0n;
       const transferEvent = parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)');
 
-      const [incoming, outgoing] = await Promise.all([
-        publicClient.getLogs({
-          address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
-          event: transferEvent,
-          args: { to: smartAccountAddress as `0x${string}` },
-          fromBlock,
-          toBlock: latestBlock,
-        }),
-        publicClient.getLogs({
-          address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
-          event: transferEvent,
-          args: { from: smartAccountAddress as `0x${string}` },
-          fromBlock,
-          toBlock: latestBlock,
-        }),
+      const ranges: Array<{ from: bigint; to: bigint }> = [];
+      for (let from = startBlock; from <= latestBlock; from += chunkSize + 1n) {
+        const to = from + chunkSize > latestBlock ? latestBlock : from + chunkSize;
+        ranges.push({ from, to });
+      }
+
+      const [inResults, outResults] = await Promise.all([
+        Promise.allSettled(
+          ranges.map(({ from, to }) =>
+            publicClient.getLogs({
+              address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
+              event: transferEvent,
+              args: { to: smartAccountAddress as `0x${string}` },
+              fromBlock: from,
+              toBlock: to,
+            })
+          )
+        ),
+        Promise.allSettled(
+          ranges.map(({ from, to }) =>
+            publicClient.getLogs({
+              address: WEB3_CONFIG.USDC_ADDRESS as `0x${string}`,
+              event: transferEvent,
+              args: { from: smartAccountAddress as `0x${string}` },
+              fromBlock: from,
+              toBlock: to,
+            })
+          )
+        ),
       ]);
+
+      const incoming = inResults.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+      const outgoing = outResults.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
       // Look up block times for the newest blocks so rows can be dated
       const blockNumbers = [...new Set([...incoming, ...outgoing].map((l) => l.blockNumber).filter((b): b is bigint => b != null))]

@@ -16,14 +16,13 @@ import { ArrowRight, Check, Copy, MagnifyingGlass, MapPin, SealCheck } from 'pho
 import { THEME } from '../config/theme';
 import { formatUsd } from '../services/formatUsd';
 import { BoothInfo, fetchRegisteredBooths } from '../services/boothService';
+import { shortHex } from '../services/txHistory';
 
 export type { BoothInfo };
 
 interface BoothsTabProps {
   onSelectBooth: (boothAddress: string) => void;
 }
-
-const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
   const [search, setSearch] = useState('');
@@ -104,7 +103,7 @@ export default function BoothsTab({ onSelectBooth }: BoothsTabProps) {
             accessibilityRole="button"
             accessibilityLabel={copied ? 'Booth address copied' : `Copy booth address ${item.address}`}
           >
-            <Text style={styles.addressText}>{shortAddress(item.address)}</Text>
+            <Text style={styles.addressText}>{shortHex(item.address)}</Text>
             {copied ? (
               <Check size={13} color={THEME.accentMint} />
             ) : (
